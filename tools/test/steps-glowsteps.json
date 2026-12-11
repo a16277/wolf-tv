@@ -1,0 +1,14 @@
+[["shot","g0",3000],["key","Enter",4500],["key","Enter",4000],
+ ["eval","(async()=>{ const s = await window.wolf.invoke('wolf:mcp:start','unlimited'); window.__code=s.code; return s.code })()",800],
+ ["node","async ({page}) => { const code = await page.evaluate(()=>window.__code); global.URLM='http://127.0.0.1:8770/mcp/'+code; global.INIT = fetch(URLM,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-06-18',clientInfo:{name:'claude-code'},capabilities:{}}})}); return 'init' }",1500],
+ ["key","Enter",1000],
+ ["node","async () => { const r = await INIT; global.SID = r.headers.get('mcp-session-id'); global.CMD = fetch(URLM,{method:'POST',headers:{'Content-Type':'application/json','Mcp-Session-Id':SID},body:JSON.stringify({jsonrpc:'2.0',id:2,method:'tools/call',params:{name:'run_command',arguments:{command:'sleep 4; echo done'}}})}); return 'cmd running' }",1300],
+ ["shot","g1-claude",900],
+ ["shot","g2-claude",300],
+ ["node","async () => { const j = await (await CMD).json(); return j.result.content[0].text.trim() }",1200],
+ ["shot","g3-thinking",300],
+ ["node","async () => { global.INIT2 = fetch(URLM,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-06-18',clientInfo:{name:'gemini-cli'},capabilities:{}}})}); return 'init2' }",1500],
+ ["key","Enter",1000],
+ ["node","async () => { const r = await INIT2; const sid = r.headers.get('mcp-session-id'); global.CMD2 = fetch(URLM,{method:'POST',headers:{'Content-Type':'application/json','Mcp-Session-Id':sid},body:JSON.stringify({jsonrpc:'2.0',id:2,method:'tools/call',params:{name:'run_command',arguments:{command:'sleep 3'}}})}); return 'gemini cmd' }",1400],
+ ["shot","g4-gemini",300]
+]
