@@ -1,0 +1,60 @@
+name: Build Wolf TV for Windows
+
+# Every push to main builds Wolf TV for Windows on a Windows machine (so syshelper.exe is built
+# with Windows' own C# compiler) and, when package.json has a new version, publishes it as a
+# release. Wolf TV on the TV finds it in Settings › System › System Software and updates itself.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node scripts/fetch-concentus.js
+      - run: node scripts/fetch-libviiper.js
+      - run: node scripts/build-native.js --force
+      - name: Build the app
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/ps5assets | Out-Null
+          npx electron-builder --win dir --x64 --publish never
+      - name: Package
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          "VERSION=$v" | Out-File -Append $env:GITHUB_ENV
+          # The app alone (what Settings › Software Update downloads)
+          7z a -tzip -mx=7 wolf-tv-app-win-x64.zip .\dist\win-unpacked\* | Out-Null
+          # Everything for a new PC (INSTALAR.cmd)
+          $out = 'Wolf TV para Windows'
+          New-Item -ItemType Directory -Force "$out/native" | Out-Null
+          Copy-Item -Recurse dist/win-unpacked "$out/app"
+          Copy-Item install/windows/INSTALAR.cmd, install/windows/ATUALIZAR.cmd, install/windows/setup.ps1, install/windows/WolfShell.cs, 'install/windows/Back to Wolf TV.cmd', install/windows/GUIA.md $out
+          Copy-Item main/native/syshelper.cs, main/native/build.cmd "$out/native"
+          7z a -tzip -mx=7 'Wolf-TV-para-Windows.zip' $out | Out-Null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wolf-tv-windows
+          path: |
+            wolf-tv-app-win-x64.zip
+            Wolf-TV-para-Windows.zip
+      - name: Publish the release (new versions only)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "v$env:VERSION" 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { Write-Output "v$env:VERSION already released"; exit 0 }
+          gh release create "v$env:VERSION" wolf-tv-app-win-x64.zip Wolf-TV-para-Windows.zip `
+            --title "Wolf TV $env:VERSION" --notes "Wolf TV $env:VERSION for Windows. On the TV: Settings > System > System Software > Update. New PC: Wolf-TV-para-Windows.zip, then INSTALAR.cmd." --latest

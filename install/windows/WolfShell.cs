@@ -21,8 +21,12 @@ static class WolfShell
         string dir = AppDomain.CurrentDomain.BaseDirectory;
         string exe = Path.Combine(dir, "app", ExeName + ".exe");
         var closes = new List<DateTime>();
+        string flag = Path.Combine(dir, "updating");
         while (true)
         {
+            // Wolf TV is updating itself (main/updater.js): wait for the new one (10 minutes at most).
+            for (int i = 0; File.Exists(flag) && i < 600; i++) Thread.Sleep(1000);
+            if (File.Exists(flag)) try { File.Delete(flag); } catch { }
             if (!File.Exists(exe)) { Rescue(); return; }
             try
             {
@@ -32,6 +36,7 @@ static class WolfShell
             catch { }
             // Wolf TV restarting itself (an update, Developer Mode) starts a new process: wait for it.
             while (Process.GetProcessesByName(ExeName).Length > 0) Thread.Sleep(2000);
+            if (File.Exists(flag)) continue;   // (an update isn't a crash)
             closes.Add(DateTime.Now);
             closes.RemoveAll(t => (DateTime.Now - t).TotalSeconds > 120);
             if (closes.Count >= 4) { Rescue(); return; }

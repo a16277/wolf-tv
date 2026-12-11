@@ -117,6 +117,12 @@ He chose **Windows 11** (Fortnite works; the launcher was made for Windows). The
 - Build the Windows package on Linux: `npx electron-builder --win dir --x64 --publish never -c.win.signAndEditExecutable=false`
   (Concentus.dll / libVIIPER.dll fetched by `scripts/fetch-*.js`, faked as win32 with a `tar` shim for zips), then
   `tools/pack-windows.sh` makes `dist/Wolf TV para Windows.zip`.
+- **Updates from Settings** (Settings › System › System Software): `main/updater.js` in Wolf mode (WolfShell.exe next to
+  the app) reads releases of `a16277/wolf-tv`, downloads `wolf-tv-app-win-x64.zip` (checked with GitHub's sha256 digest),
+  then a hidden PowerShell swaps `C:\WolfTV\app` (file `C:\WolfTV\updating` makes WolfShell wait). One press: download
+  then install (`renderer/js/updates.js`). `.github/workflows/windows.yml` builds on windows-latest and releases
+  `v<package.json version>` when the version is new: **bump `version` in package.json for every release.**
+  Linux AppImage moved to the `linux-latest` tag (not "latest").
 - **Never run on real Windows yet.** Tested here: Linux still boots, the Windows store logic with a fake winget,
   PowerShell parse checks.
 

@@ -29,7 +29,7 @@ if [ "$(id -u)" = "0" ]; then echo "Run this as your normal user (not with sudo)
 
 say "1/5  Downloading Wolf TV"
 mkdir -p "$APPDIR"
-URL="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
+URL="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/tags/linux-latest" \
   | grep -o '"browser_download_url": *"[^"]*linux[^"]*\.AppImage"' | head -1 | cut -d'"' -f4 || true)"
 if [ -z "$URL" ]; then
   warn "No release found on github.com/$REPO yet. Build one first (see install/GUIA.md)."

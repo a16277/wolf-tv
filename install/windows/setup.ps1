@@ -45,6 +45,8 @@ if (-not (Test-Path (Join-Path $Here 'app\PS5 Game Launcher.exe'))) { Write-Host
 robocopy (Join-Path $Here 'app') $App /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:2 | Out-Null
 Copy-Item (Join-Path $Here 'Back to Wolf TV.cmd') $Root -Force
 Copy-Item (Join-Path $Here 'Back to Wolf TV.cmd') ([Environment]::GetFolderPath('Desktop')) -Force -ErrorAction SilentlyContinue
+# Wolf TV updates itself from Settings (without administrator): this user may change C:\WolfTV.
+icacls $Root /grant "*S-1-5-32-545:(OI)(CI)M" /T /C /Q | Out-Null
 # Downloaded files carry a "from the internet" mark that makes Windows ask before opening them.
 Get-ChildItem $Root -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue
 Ok "copiada para $App"

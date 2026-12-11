@@ -16,7 +16,12 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { app, shell } = require('electron');
 
-const REPO = 'arisqz/PS5-GameLauncher';
+// Wolf TV (installed by install/windows/setup.ps1 in C:\WolfTV\app, next to WolfShell.exe): its own
+// releases, as a zip of the whole app that replaces C:\WolfTV\app (see installWolf below).
+const WOLF_ROOT = path.resolve(path.dirname(process.execPath), '..');
+const WOLF = process.platform === 'win32' && fs.existsSync(path.join(WOLF_ROOT, 'WolfShell.exe'));
+const WOLF_ASSET = /^wolf-tv-app-win-x64\.zip$/i;
+const REPO = WOLF ? 'a16277/wolf-tv' : 'arisqz/PS5-GameLauncher';
 const RELEASES = `https://api.github.com/repos/${REPO}/releases?per_page=10`;
 const PAGE = `https://github.com/${REPO}/releases/latest`;
 const AUTO_EVERY = 6 * 60 * 60 * 1000;
@@ -70,6 +75,7 @@ class Updater {
   /** Installed with the setup (it left its uninstaller next to the launcher), not run from the zip. */
   installable() {
     if (!app.isPackaged) return false;
+    if (WOLF) return true;
     const dir = path.dirname(process.execPath);
     try {
       return fs.readdirSync(dir).some((f) => /^Uninstall .*\.exe$/i.test(f));
@@ -96,7 +102,7 @@ class Updater {
         await this.check().catch(() => {});
         const l = this.state.latest;
         if (this.state.status === 'available' && l && l.version !== before) {
-          this.send('notify', { title: 'Update available', body: `PS5 Game Launcher ${l.version}`, icon: 'download', kind: 'system', template: 'A' });
+          this.send('notify', { title: 'Update available', body: `${WOLF ? 'Wolf TV' : 'PS5 Game Launcher'} ${l.version}`, icon: 'download', kind: 'system', template: 'A' });
         }
       }
       this.timer = setTimeout(run, AUTO_EVERY);
@@ -111,6 +117,7 @@ class Updater {
   async fetchJson(url) {
     const res = await fetch(url, { headers: { 'User-Agent': 'PS5GameLauncher', Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15000) });
     if (res.status === 403 || res.status === 429) throw new Error('GitHub asked to wait a moment. Try again later.');
+    if (res.status === 404 && WOLF) throw new Error('No Wolf TV updates are published yet.');
     if (!res.ok) throw new Error(`GitHub answered ${res.status}.`);
     return res.json();
   }
@@ -129,7 +136,7 @@ class Updater {
           this.set({ status: 'none', latest: null, checked: Date.now() });
           return this.publicState();
         }
-        const asset = (r.assets || []).find((a) => /setup.*\.exe$/i.test(a.name));
+        const asset = (r.assets || []).find((a) => (WOLF ? WOLF_ASSET : /setup.*\.exe$/i).test(a.name));
         const yml = (r.assets || []).find((a) => /^latest\.yml$/i.test(a.name));
         this.set({
           status: 'available',
@@ -142,7 +149,7 @@ class Updater {
             url: r.html_url || PAGE,
             published: r.published_at,
             size: asset ? asset.size : 0,
-            asset: asset ? { name: asset.name, url: asset.browser_download_url, size: asset.size } : null,
+            asset: asset ? { name: asset.name, url: asset.browser_download_url, size: asset.size, digest: asset.digest || null } : null,
             yml: yml ? yml.browser_download_url : null,
           },
         });
@@ -206,8 +213,14 @@ class Updater {
         }
       }
       await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())));
-      const want = await this.expectedHash(l);
-      if (want && hash.digest('base64') !== want) {
+      let want = await this.expectedHash(l);
+      let got = null;
+      // Wolf TV's zip: GitHub's own SHA-256 of the file ("sha256:<hex>"), when it gives one.
+      if (WOLF && l.asset.digest && /^sha256:/.test(l.asset.digest)) {
+        want = l.asset.digest.slice(7);
+        got = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+      } else got = want ? hash.digest('base64') : null;
+      if (want && got !== want) {
         fs.rmSync(file, { force: true });
         throw new Error('The download doesn’t match the release (its checksum differs). Try again.');
       }
@@ -228,6 +241,7 @@ class Updater {
     if (this.state.status !== 'ready' || !this.file || !fs.existsSync(this.file)) throw new Error('Download the update first.');
     this.set({ status: 'installing' });
     const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
+    if (WOLF) return this.installWolf(quit, q);
     const script = [
       `Wait-Process -Id ${process.pid} -Timeout 60 -ErrorAction SilentlyContinue`,
       `Wait-Process -Name syshelper -Timeout 15 -ErrorAction SilentlyContinue`,
@@ -241,5 +255,46 @@ class Updater {
     return true;
   }
 }
+
+/**
+ * Wolf TV: a hidden PowerShell waits for Wolf TV to close, unpacks the new app next to the old one,
+ * puts it in C:\WolfTV\app and starts it. The "updating" file tells WolfShell (which reopens Wolf TV
+ * whenever it closes) to wait until the new one is in place. If anything fails, the old app stays.
+ */
+Updater.prototype.installWolf = function installWolf(quit, q) {
+  const root = WOLF_ROOT;
+  const appDir = path.join(root, 'app');
+  const fresh = path.join(root, 'app-new');
+  const flag = path.join(root, 'updating');
+  const log = path.join(root, 'update-log.txt');
+  fs.writeFileSync(flag, String(Date.now()));
+  const exe = path.join(appDir, path.basename(process.execPath));
+  const script = [
+    `Start-Transcript -Path ${q(log)} -Force | Out-Null`,
+    `try {`,
+    `  Wait-Process -Id ${process.pid} -Timeout 60 -ErrorAction SilentlyContinue`,
+    `  Wait-Process -Name syshelper -Timeout 15 -ErrorAction SilentlyContinue`,
+    `  Get-Process -Name syshelper -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue`,
+    `  Start-Sleep -Milliseconds 800`,
+    `  Remove-Item ${q(fresh)} -Recurse -Force -ErrorAction SilentlyContinue`,
+    `  Expand-Archive -LiteralPath ${q(this.file)} -DestinationPath ${q(fresh)} -Force`,
+    `  if (-not (Test-Path ${q(path.join(fresh, path.basename(process.execPath)))})) { throw 'The update has no app in it.' }`,
+    `  robocopy ${q(fresh)} ${q(appDir)} /MIR /NFL /NDL /NJH /NJS /NP /R:3 /W:2 | Out-Null`,
+    `  if ($LASTEXITCODE -ge 8) { throw "Copy failed ($LASTEXITCODE)" }`,
+    `  Remove-Item ${q(fresh)} -Recurse -Force -ErrorAction SilentlyContinue`,
+    `  Remove-Item ${q(this.file)} -Force -ErrorAction SilentlyContinue`,
+    `} catch { Write-Output "Update failed: $_" }`,
+    `Remove-Item ${q(flag)} -Force -ErrorAction SilentlyContinue`,
+    // (WolfShell starts it again by itself; started here only when Wolf TV isn't the screen)
+    `if (-not (Get-Process -Name WolfShell -ErrorAction SilentlyContinue)) { Start-Process -FilePath ${q(exe)} -WorkingDirectory ${q(appDir)} }`,
+    `Stop-Transcript | Out-Null`,
+  ].join('\n');
+  const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const enc = Buffer.from(script, 'utf16le').toString('base64');
+  const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', enc], { detached: true, stdio: 'ignore', windowsHide: true });
+  child.unref();
+  setTimeout(quit, 300);
+  return true;
+};
 
 module.exports = { Updater, compareVersions, parseVersion };

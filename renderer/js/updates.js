@@ -36,6 +36,8 @@ export async function checkUpdate() {
 export async function downloadUpdate() {
   try {
     update.state = await api.updateDownload();
+    // (Wolf TV: one press does it all: once it's downloaded, it installs and Wolf TV comes back updated)
+    if (window.wolf && update.state && update.state.status === 'ready') { emit('update'); installUpdate(); return; }
   } catch (err) {
     pushNotification({ title: 'Software Update', body: clean(err), icon: 'download', kind: 'system' });
   }
