@@ -153,6 +153,8 @@ protocol.registerSchemesAsPrivileged([
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',   // (Wolf TV's camera: MediaPipe)
+  '.wasm': 'application/wasm',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json',
   '.svg': 'image/svg+xml',
@@ -319,7 +321,10 @@ function start() {
   const send = (channel, payload) => {
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
     if (!MAIN_ONLY.has(channel) && overlay) overlay.send(channel, payload);
+    if (wolf) wolf.onSend(channel, payload);
   };
+  // Wolf TV additions (main/wolf/): set up below, once the launcher's parts exist.
+  let wolf = null;
   // Library changes also tell game theme music about newly installed games (set up below).
   let onLibraryChanged = null;
   const librarySend = (channel, payload) => {
@@ -550,6 +555,7 @@ function start() {
     overlay.show({ running: monitor.list() });
   }
   system.on('guide', onGuide);
+  wolf = require('./wolf')({ getWin: () => win, send, library, settings, system, dataDir, showLauncher: () => showLauncher() });
 
   /* ---- Captures: the Create button opens the capture menu ----------
      A bar over the game (Save Recent Gameplay, Take Screenshot, Start
@@ -1657,7 +1663,7 @@ function start() {
   });
 
   // The on-screen keyboard's Paste: plain text only, and only when asked.
-  ipcMain.handle('clipboard:text', () => require('electron').clipboard.readText().slice(0, 4096));
+  ipcMain.handle('clipboard:text', async () => String((await require('electron').clipboard.readText()) || '').slice(0, 4096));   // (readText became async in newer Electron)
 
   ipcMain.handle('window:action', (_e, action) => {
     if (!win) return;
@@ -1674,6 +1680,7 @@ function start() {
 
   ipcMain.handle('power:action', (_e, action) => {
     const run = (cmd, args) => execFile(cmd, args, { windowsHide: true }, () => {});
+    if (process.platform === 'linux') return run('systemctl', [{ shutdown: 'poweroff', restart: 'reboot', sleep: 'suspend' }[action] || 'suspend']);   // (Bazzite)
     if (action === 'shutdown') run('shutdown', ['/s', '/t', '0']);
     else if (action === 'restart') run('shutdown', ['/r', '/t', '0']);
     else if (action === 'sleep') {

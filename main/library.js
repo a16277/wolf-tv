@@ -136,7 +136,7 @@ class Library {
     // Linux (Bazzite): games installed as apps (Flatpak, Roblox through Sober…).
     if (process.platform === 'linux' && s.scanLinuxApps !== false) {
       try {
-        found.push(...require('./linuxapps').scanLinuxApps().games);
+        found.push(...require('./linuxapps').scanLinuxApps(s).games);
       } catch (err) {
         console.warn('[scan] linux apps failed', err);
       }

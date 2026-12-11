@@ -64,10 +64,11 @@ function execLine(exec) {
   return { target, args: m[4] || '' };
 }
 
-function scanLinuxApps() {
+function scanLinuxApps(settings = {}) {
   if (process.platform !== 'linux') return { found: false, games: [] };
   const seen = new Set();
-  const games = [];
+  // Wii / GameCube / PS2 discs (main/wolf/roms.js): in the carousel as normal games.
+  const games = require('./wolf/roms').scanRoms(settings.wolfRomFolders || []);
   for (const dir of DIRS) {
     let files = [];
     try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.desktop')); } catch { continue; }
@@ -107,3 +108,33 @@ function linuxSteamPaths() {
 }
 
 module.exports = { scanLinuxApps, linuxSteamPaths, parseDesktop, execLine };
+
+/** Apps that aren't games (for Wolf TV's Apps grid): video, music, chat, browsers, stores… */
+function scanApps() {
+  if (process.platform !== 'linux') return [];
+  const out = [];
+  const seen = new Set();
+  const WANT = /^(AudioVideo|Video|Audio|Player|InstantMessaging|Chat|WebBrowser|PackageManager|Photography|TV)$/;
+  const SKIP_APPS = /(wolf-tv|org\.kde\.(konsole|dolphin|kinfocenter|systemsettings|plasma)|nvidia|terminal|htop|yakuake|kwalletmanager)/i;
+  for (const dir of DIRS) {
+    let files = [];
+    try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.desktop')); } catch { continue; }
+    for (const file of files) {
+      const id = file.replace(/\.desktop$/, '');
+      if (seen.has(id) || SKIP_APPS.test(id)) continue;
+      let d;
+      try { d = parseDesktop(fs.readFileSync(path.join(dir, file), 'utf8')); } catch { continue; }
+      if (d.Type !== 'Application' || d.NoDisplay === 'true' || d.Hidden === 'true') continue;
+      const cats = (d.Categories || '').split(';');
+      if (cats.includes('Game') || cats.includes('Emulator') || !cats.some((c) => WANT.test(c))) continue;
+      const ex = execLine(d.Exec);
+      if (!ex || !fs.existsSync(ex.target)) continue;
+      seen.add(id);
+      const fl = /run\s+(?:--\S+\s+)*([\w.-]+)/.exec(ex.args);
+      out.push({ id: `app-${id}`, desktopId: id, name: d.Name || id, icon: iconPath(d.Icon), launch: ex, flatpakId: /flatpak$/.test(ex.target) && fl ? fl[1] : null });
+    }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+module.exports.scanApps = scanApps;

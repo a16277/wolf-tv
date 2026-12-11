@@ -325,6 +325,7 @@ const BTN = { 0x130: 'confirm', 0x131: 'back', 0x133: 'y', 0x134: 'x', 0x136: 'l
   0x220: 'up', 0x221: 'down', 0x222: 'left', 0x223: 'right' };
 let padForward = false, lastKind = 'xbox';
 const pads = new Map();   // event path -> { stream, name, sony }
+let flircSeen = false, scannedOnce = false;
 
 function padEvent(action, kind) {
   if (action === 'guide') { emit({ event: 'guide', kind, hd: false }); return; }
@@ -368,6 +369,12 @@ function scanPads() {
   for (const n of names) {
     try { openPad(fs.realpathSync(path.join(dir, n))); } catch {}
   }
+  // A Flirc (the TV remote's USB receiver) is a keyboard: say when one is plugged in.
+  let flirc = false;
+  try { flirc = fs.readdirSync(dir).some((n) => /flirc/i.test(n)); } catch {}
+  if (flirc && !flircSeen && scannedOnce) emit({ event: 'tvremote' });
+  flircSeen = flirc;
+  scannedOnce = true;
 }
 function gamepads() {
   return [...pads.values()].map((p, i) => ({ index: i, name: p.name, kind: p.sony ? 'ps' : 'xbox' }));

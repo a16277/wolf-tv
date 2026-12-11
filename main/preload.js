@@ -168,3 +168,14 @@ contextBridge.exposeInMainWorld('api', {
   },
 });
 
+// Wolf TV additions (renderer/wolf/): their own channels, all starting with "wolf:".
+contextBridge.exposeInMainWorld('wolf', {
+  invoke: (channel, ...args) => (String(channel).startsWith('wolf:') ? ipcRenderer.invoke(channel, ...args) : Promise.reject(new Error('not a wolf channel'))),
+  send: (channel, ...args) => { if (String(channel).startsWith('wolf:')) ipcRenderer.send(channel, ...args); },
+  on(cb) {
+    const fn = (_e, payload) => cb(payload);
+    ipcRenderer.on('wolf:event', fn);
+    return () => ipcRenderer.removeListener('wolf:event', fn);
+  },
+  platform: process.platform,
+});

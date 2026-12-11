@@ -1,0 +1,296 @@
+// Wolf TV additions, main process. Everything goes through IPC channels that
+// start with "wolf:" and one event channel to the window ("wolf:event").
+// Called once from main.js; nothing here changes how the launcher worked before.
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { ipcMain, app, clipboard } = require('electron');
+const QRCode = require('qrcode');
+
+const sys = require('./sys');
+const roms = require('./roms');
+const share = require('./share');
+const { DsuServer } = require('./dsu');
+const { Presence } = require('./presence');
+const { Usage } = require('./usage');
+const { PhoneLink, lanIp } = require('./phone');
+const { McpServer } = require('./mcp');
+
+module.exports = function setupWolf({ getWin, send, library, settings, system, dataDir, showLauncher }) {
+  const linux = process.platform === 'linux';
+  const event = (type, data = {}) => send('wolf:event', { type, ...data });
+  const S = settings.data;
+
+  // On Linux the in-game overlay window can't sit over a full-screen game (Wayland):
+  // the PS button brings Wolf TV to the front instead (its Quick Settings can close the game).
+  if (linux && S.wolfOverlayChecked !== true) { S.overlay = false; S.wolfOverlayChecked = true; settings.saveSoon(); }
+
+  /* --------------------------------------------------------- presence + usage */
+  const presence = new Presence();
+  presence.setClientId(S.wolfDiscordId || '');
+  const usage = new Usage({
+    file: path.join(dataDir, 'wolf-usage.json'),
+    onAlive: (id) => send('game:started', { id }),
+    onChange: (cur, info = {}) => {
+      presence.set(cur ? { name: cur.name, kind: cur.kind, since: cur.start } : null);
+      event('usage', { current: cur });
+      // Out of a game: back to Wolf TV.
+      if (info.ended && !cur) {
+        try { const w = getWin(); if (w && !w.isDestroyed()) { if (showLauncher) showLauncher(); else { w.show(); w.focus(); } } } catch {}
+      }
+    },
+  });
+
+  /* -------------------------------------------------------------------- DSU */
+  const dsu = new DsuServer(roms.DSU_CAMERA_PORT);
+  if (linux) dsu.start();
+  ipcMain.on('wolf:dsu', (_e, slot, state) => dsu.update(slot, state));
+  // The camera keeps tracking while a game is in front (Chromium slows hidden windows down otherwise).
+  ipcMain.on('wolf:camera', (_e, on) => { try { const w = getWin(); if (w && !w.isDestroyed()) w.webContents.setBackgroundThrottling(!on); } catch {} });
+
+  /* -------------------------------------------------------------- phone link */
+  const phone = new PhoneLink({
+    dataDir,
+    onAction: (action, held) => event('phone-action', { action, held }),
+    onText: (text, enter) => event('phone-text', { text, enter }),
+    onUpload: (f) => event('background-added', { file: f.file, name: f.name, type: f.type }),
+    onVolume: async (d) => {
+      try { const v = await system.volume(); await system.setVolume(Math.max(0, Math.min(100, v.volume + d * 5))); event('volume', { volume: v.volume + d * 5 }); } catch {}
+    },
+  });
+  if (linux) phone.start();
+
+  /* --------------------------------------------------- confirmations on the TV */
+  const pending = new Map();
+  function confirmOnTv(title, detail) {
+    const id = crypto.randomBytes(4).toString('hex');
+    return new Promise((resolve) => {
+      pending.set(id, resolve);
+      event('confirm', { id, title, detail });
+      try { const w = getWin(); if (w && !w.isDestroyed()) { w.show(); w.focus(); } } catch {}
+      setTimeout(() => { if (pending.has(id)) { pending.delete(id); resolve(false); event('confirm-timeout', { id }); } }, 120000);
+    });
+  }
+  ipcMain.handle('wolf:confirm:answer', (_e, id, ok) => { const r = pending.get(id); if (r) { pending.delete(id); r(!!ok); } return true; });
+
+  /* ---------------------------------------------------------------- reports */
+  let rendererReport = {};
+  ipcMain.on('wolf:report', (_e, r) => { rendererReport = r || {}; });
+  ipcMain.on('wolf:log', (_e, level, text) => sys.log(level, 'ui', text));
+
+  const sourceDir = [path.join(os.homedir(), 'wolf-tv'), app.getAppPath()].find((d) => fs.existsSync(path.join(d, '.git'))) || path.join(os.homedir(), 'wolf-tv');
+  async function status() {
+    return {
+      version: app.getVersion(), platform: `${process.platform} ${os.release()}`, electron: process.versions.electron,
+      stats: sys.stats(), network: await sys.network(), batteries: sys.batteries(),
+      playing: usage.current(), presence: presence.status(),
+      camera: rendererReport.camera || null, controllers: rendererReport.controllers || null, fps: rendererReport.fps || null,
+      folders: { app: app.getAppPath(), data: dataDir, source: sourceDir, roms: roms.DEFAULT_FOLDERS.map((f) => f.dir) },
+      pcsx2Bios: roms.pcsx2BiosReady(),
+    };
+  }
+
+  /* -------------------------------------------------------------------- MCP */
+  const mcp = new McpServer({
+    ctx: {
+      getWin, sys, getStatus: status, usage, appDir: app.getAppPath(), sourceDir, dataDir,
+      restart: async (name) => {
+        if (name === 'launcher') { setTimeout(() => { app.relaunch(); app.exit(0); }, 500); }
+        else if (name === 'helper') { try { system.proc && system.proc.kill(); } catch {} }
+        else if (name === 'sound') await sys.run('systemctl', ['--user', 'restart', 'pipewire', 'pipewire-pulse', 'wireplumber'], 20000);
+        else if (name === 'presence') { presence.close(); presence.ensure(); }
+      },
+    },
+    confirm: confirmOnTv,
+    onState: (st) => event('mcp', st),
+    onActivity: (a) => event('ai-activity', a),
+  });
+
+  /* ------------------------------------------------------------- standby */
+  let lastInput = Date.now();
+  ipcMain.on('wolf:activity', () => { lastInput = Date.now(); });
+  system.on && system.on('guide', () => { lastInput = Date.now(); });
+  system.on && system.on('pad', () => { lastInput = Date.now(); });
+  system.on && system.on('tvremote', () => { lastInput = Date.now(); event('tvremote'); });
+  setInterval(async () => {
+    const mins = Number(S.wolfStandbyMinutes ?? 30);
+    if (!linux || !mins || Date.now() - lastInput < mins * 60000) return;
+    if (usage.current()) return;                                   // a game or app is open
+    if (await sys.busyAudio()) { lastInput = Date.now(); return; } // in a call (Discord…)
+    try { if (await system.request('mediaPlaying')) return; } catch {}
+    lastInput = Date.now();
+    sys.log('info', 'standby', `No input for ${mins} min: sleeping`);
+    sys.power('sleep');
+  }, 60000).unref();
+
+  /* --------------------------------------------------------------- IPC */
+  const handle = (ch, fn) => ipcMain.handle(`wolf:${ch}`, (_e, ...a) => fn(...a));
+
+  handle('status', status);
+  handle('network', () => sys.network());
+  handle('wifi', (on) => sys.setWifi(on));
+  handle('airplane', (on) => sys.setAirplane(on));
+  handle('batteries', () => sys.batteries());
+  handle('stats', () => sys.stats());
+  handle('power', (a) => (linux ? sys.power(a) : false));
+  handle('logs', (n = 200) => ({ logs: sys.logs.slice(-n), errors: sys.errors.slice(-50) }));
+
+  handle('usage:start', (gameId, opts = {}) => {
+    const g = library.find ? library.find(gameId) : null;
+    usage.start(g || opts.app || { id: gameId, name: opts.name || gameId }, opts);
+    return true;
+  });
+  handle('usage:sessions', (q = {}) => usage.sessions(q));
+  handle('usage:current', () => usage.current());
+  handle('usage:close', () => usage.killCurrent());
+  handle('usage:demo', () => demoSessions());
+
+  handle('emu:prepare', (game, list) => (game ? prepareEmulator(game, list) : { ok: false }));
+  handle('roms:folders', () => ({ defaults: roms.DEFAULT_FOLDERS, extra: S.wolfRomFolders || [] }));
+
+  handle('presence:set', (id) => { S.wolfDiscordId = String(id || ''); settings.saveSoon(); presence.setClientId(S.wolfDiscordId); return presence.status(); });
+  handle('presence:status', () => presence.status());
+
+  handle('phone:urls', async () => {
+    const remote = phone.url('remote'), upload = phone.url('upload');
+    return { remote, upload, remoteQr: await QRCode.toString(remote, { type: 'svg', margin: 1 }), uploadQr: await QRCode.toString(upload, { type: 'svg', margin: 1 }), ip: lanIp() };
+  });
+  handle('phone:shareFile', async (file, name, type) => {
+    const url = phone.share(file, name, type);
+    return { url, qr: await QRCode.toString(url, { type: 'svg', margin: 1 }) };
+  });
+  handle('qr', (text) => QRCode.toString(String(text), { type: 'svg', margin: 1 }));
+
+  handle('bg:list', () => {
+    const dir = path.join(dataDir, 'wolf', 'backgrounds');
+    try { return fs.readdirSync(dir).filter((f) => /\.(png|jpe?g|webp|gif|mp4|webm|mov)$/i.test(f)).map((f) => ({ file: path.join(dir, f), name: f.replace(/^\d+-/, ''), video: /\.(mp4|webm|mov)$/i.test(f) })).reverse(); } catch { return []; }
+  });
+  handle('bg:read', (file) => {
+    const dir = path.join(dataDir, 'wolf', 'backgrounds');
+    if (!path.resolve(file).startsWith(dir)) return null;
+    const ext = path.extname(file).toLowerCase();
+    const type = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime' }[ext] || 'application/octet-stream';
+    return { type, data: fs.readFileSync(file) };
+  });
+  handle('bg:remove', (file) => { const dir = path.join(dataDir, 'wolf', 'backgrounds'); if (path.resolve(file).startsWith(dir)) fs.rmSync(file, { force: true }); return true; });
+
+  handle('share:targets', () => share.listTargets());
+  handle('share:to', (target, item) => share.shareTo(target, item));
+  handle('share:saveImage', (dataUrl, name) => {
+    const m = /^data:image\/(png|jpeg);base64,(.*)$/.exec(String(dataUrl));
+    if (!m) return null;
+    const dir = path.join(os.homedir(), 'Pictures', 'Wolf TV');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${String(name || 'wolf').replace(/[^\w-]/g, '_')}.${m[1] === 'jpeg' ? 'jpg' : 'png'}`);
+    fs.writeFileSync(file, Buffer.from(m[2], 'base64'));
+    return file;
+  });
+  handle('clip:history', () => share.history.slice());
+  handle('clip:write', (t) => { clipboard.writeText(String(t || '')); share.remember(t); return true; });
+  handle('clip:read', async () => String((await clipboard.readText()) || ''));
+  handle('clip:toPhone', () => share.clipboardToPhone());
+
+  handle('mcp:start', (level) => mcp.start(level));
+  handle('mcp:stop', () => { mcp.stop(); return mcp.status(); });
+  handle('mcp:level', (level) => { mcp.setLevel(level); return mcp.status(); });
+  handle('mcp:status', () => mcp.status());
+  handle('mcp:undo', (id) => mcp.undo(id));
+
+  handle('apps:list', () => require('../linuxapps').scanApps().map((a) => {
+    let icon = null;
+    try {
+      if (a.icon) icon = `data:${a.icon.endsWith('.svg') ? 'image/svg+xml' : 'image/png'};base64,${fs.readFileSync(a.icon).toString('base64')}`;
+    } catch {}
+    return { id: a.id, name: a.name, icon, flatpakId: a.flatpakId };
+  }));
+  handle('apps:open', (id) => {
+    const a = require('../linuxapps').scanApps().find((x) => x.id === id);
+    if (!a) return false;
+    require('child_process').spawn(a.launch.target, require('../launcher').splitArgs(a.launch.args || ''), { detached: true, stdio: 'ignore', cwd: os.homedir() }).on('error', () => {}).unref();
+    usage.start({ id: a.id, name: a.name, flatpakId: a.flatpakId, launch: a.launch }, { profile, kind: 'app' });
+    return true;
+  });
+  handle('store:open', () => {
+    // Bazzite's app store (Bazaar), else KDE Discover: install anything (TikTok, Netflix, browsers…).
+    const cp = require('child_process');
+    cp.execFile('flatpak', ['info', 'io.github.kolunmi.Bazaar'], (e) => {
+      if (!e) cp.spawn('flatpak', ['run', 'io.github.kolunmi.Bazaar'], { detached: true, stdio: 'ignore' }).unref();
+      else cp.spawn('plasma-discover', [], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+    });
+    return true;
+  });
+  handle('restart', (what) => mcp.ctx.restart(what));
+  handle('standby', (m) => { S.wolfStandbyMinutes = Number(m) || 0; settings.saveSoon(); return true; });
+  handle('openSourceFolder', () => sourceDir);
+
+  /* ---------------------------- starting a game: players screen + emulator setup */
+  // main.js registers 'game:launch' after this runs: wrap it so Wii / GameCube games
+  // ask who's playing first (and the emulator is set up for them), and every game
+  // starts a play-time session. The launcher's own launching is unchanged.
+  let profile = 'default';
+  ipcMain.on('wolf:profile', (_e, id) => { profile = String(id || 'default'); });
+  const players = new Map();
+  ipcMain.handle('wolf:players:answer', (_e, id, answer) => { const r = players.get(id); if (r) { players.delete(id); r(answer); } return true; });
+  function askPlayers(game) {
+    const id = crypto.randomBytes(4).toString('hex');
+    return new Promise((resolve) => {
+      players.set(id, resolve);
+      event('players', { id, game: { id: game.id, name: game.name, system: game.system, eyetoy: !!game.eyetoy } });
+    });
+  }
+  const origHandle = ipcMain.handle.bind(ipcMain);
+  ipcMain.handle = (channel, fn) => origHandle(channel, channel !== 'game:launch' ? fn : async (e, id, ...rest) => {
+    const g = library.find(id);
+    if (linux && g && g.romFile) {
+      let list = null;
+      if (g.system === 'wii' || g.system === 'gc') {
+        const answer = await askPlayers(g);
+        if (!answer || answer.cancel) throw new Error('The launch was cancelled.');
+        list = answer.players;
+      }
+      const r = await prepareEmulator(g, list);
+      if (!r.ok) throw new Error(r.message);
+    }
+    const result = await fn(e, id, ...rest);
+    if (g && linux) usage.start(g, { profile, kind: 'game' });   // (Windows keeps the launcher's own tracking)
+    return result;
+  });
+  function prepareEmulator(game, list) {
+    if (game.system === 'ps2') {
+      roms.configurePcsx2({ eyetoy: !!game.eyetoy });
+      if (!roms.pcsx2BiosReady()) return { ok: false, message: 'PS2 games need the BIOS from your own PS2: put it in PCSX2\'s "bios" folder (see install/GUIA.md).' };
+    } else roms.configureDolphin(list && list.length ? list : ['wiimote']);
+    return { ok: true };
+  }
+
+  /* ------------------------------------------------ hooks from main.js */
+  function onSend(channel, payload) {
+    if (channel === 'game:running') usage.setMonitorList(payload);
+  }
+
+  /* ---------------------------------------------- test data (Developer Mode) */
+  function demoSessions() {
+    const names = [['Roblox', 'game'], ['Minecraft', 'game'], ['Wii Sports', 'game'], ['Rocket League', 'game'], ['Mario Kart Wii', 'game'], ['YouTube', 'app'], ['Discord', 'app'], ['Netflix', 'app']];
+    const out = [];
+    const year = new Date().getFullYear();
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let d = 0; d < 330; d += 1 + Math.floor(rnd() * 2)) {
+      const day = new Date(year, 0, 1 + d);
+      const n = 1 + Math.floor(rnd() * 3);
+      for (let k = 0; k < n; k++) {
+        const pick = names[Math.min(names.length - 1, Math.floor(Math.pow(rnd(), 1.7) * names.length))];
+        const hour = 15 + Math.floor(rnd() * 8);
+        const start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, Math.floor(rnd() * 60)).getTime();
+        const len = (20 + rnd() * 160) * 60000;
+        out.push({ id: pick[0], name: pick[0], kind: pick[1], profile: 'demo', start, end: start + len, controller: rnd() > 0.7 ? 'Wii Remote' : 'DualSense' });
+      }
+    }
+    return out;
+  }
+
+  sys.log('info', 'wolf', `Wolf TV ready (${process.platform}). Phone: ${linux ? phone.url('remote') : 'off'}`);
+  return { onSend, presence, usage, mcp, dsu, phone };
+};

@@ -37,6 +37,27 @@ Podes corrê-lo outra vez sempre que quiseres atualizar.
 | Jogos instalados como app (Roblox/Sober…) | ficheiros `.desktop` | ✅ testado |
 | HDR, passthrough de DualSense, mudar o foco de janelas | só existem no Windows | ❌ ficam escondidos/inativos |
 
+## Como usar as coisas novas
+
+| O quê | Como se abre |
+| --- | --- |
+| **Definições rápidas** (lado esquerdo) | Manter o botão **PS** carregado, ou **F3**, ou o botão ≡ no telemóvel |
+| **Apps** (estilo Apple TV, com a Loja do lobo) | Definições rápidas › Apps, ou **F4** |
+| **Personalizar a TV** (fundos, telemóvel, intro, Discord, standby) | Definições rápidas › Customize, ou **F6** |
+| **Tempo de jogo** e **Resumo do Ano** (1 dez – 15 jan) | Definições rápidas › Play time / Your year |
+| **Modo Programador** e **Connect AI** | Carregar **7 vezes** na versão, no fundo das Definições rápidas |
+| **Telemóvel como comando** | Customize › lê o QR com o telemóvel (mesma rede Wi-Fi) |
+| **Enviar um fundo do telemóvel** | Customize › Background › QR "Send from your phone" |
+| **Copiar / colar com o comando** | Manter **✕/A** em cima de um texto ou de uma caixa de texto |
+| **Jogos Wii / GameCube / PS2** | Pôr as cópias dos teus discos em `~/Games/Wii`, `~/Games/GameCube`, `~/Games/PS2` |
+| **Jogar com a câmara** | No ecrã "Who's playing?" de um jogo Wii › Play with the camera |
+
+**PS2:** o PCSX2 precisa da BIOS da tua PS2 (o ficheiro vai para a pasta `bios` do PCSX2). A Wii e a GameCube não precisam de nada.
+
+**Estado no Discord ("Using Wolf TV · Playing Roblox"):** em discord.com/developers cria uma app chamada **Wolf TV**, copia o *Application ID* e cola-o em Customize › Discord status.
+
+**IA (Claude) a arranjar o PC:** Modo Programador › Connect AI. Aparece um código de 6 dígitos e um comando para colares no Claude Code do outro computador. Cada ligação tem de ser aceite na TV. Enquanto a IA trabalha, o ecrã ganha uma moldura a brilhar na cor dela (laranja para o Claude), com o que está a fazer. **Disconnect AI** corta tudo na hora.
+
 ## Se algo correr mal
 
 - **Não abre:** no terminal, corre `~/Applications/WolfTV.AppImage --no-sandbox` e manda-me o texto que aparecer.
