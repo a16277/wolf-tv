@@ -237,4 +237,12 @@ function pcsx2BiosReady() {
   try { return fs.readdirSync(dir).some((f) => /\.(bin|rom0|rom)$/i.test(f)); } catch { return false; }
 }
 
-module.exports = { scanRoms, configureDolphin, configurePcsx2, pcsx2BiosReady, DSU_CAMERA_PORT, DEFAULT_FOLDERS, readIni, patchIni };
+/** Wii / GameCube box art from GameTDB, by the disc's id (RSPE01 = Wii Sports, USA). No key needed. */
+function discArt(id) {
+  const region = { E: 'US', P: 'EN', J: 'JA', K: 'KO', D: 'DE', F: 'FR', S: 'ES', I: 'IT', H: 'NL' }[id[3]] || 'US';
+  const regions = [...new Set([region, 'US', 'EN'])];
+  const url = (kind) => regions.map((r) => `https://art.gametdb.com/wii/${kind}/${r}/${id}.png`);
+  return { grid: url('cover'), capsule: url('cover'), hero: [], banner: [], logo: [] };
+}
+
+module.exports = { discArt, scanRoms, configureDolphin, configurePcsx2, pcsx2BiosReady, DSU_CAMERA_PORT, DEFAULT_FOLDERS, readIni, patchIni };

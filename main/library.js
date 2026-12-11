@@ -371,7 +371,7 @@ class Library {
         nin = await emulators.nintendoLookup(g, meta.scoreMatch);
       } catch {}
     }
-    const ninArt = nin ? emulators.nintendoCandidates(nin) : null;
+    const ninArt = nin ? emulators.nintendoCandidates(nin) : g.discId ? require('./wolf/roms').discArt(g.discId) : null;   // (Wolf TV: Wii / GameCube covers by disc id)
     let sg = null;
     const sgKey = sgdb.keyFor(s.sgdbKey);
     if (sgKey) {
