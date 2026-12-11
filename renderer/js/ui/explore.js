@@ -308,7 +308,7 @@ export class ExploreHub {
     const waiting = s && ['available', 'downloading', 'ready'].includes(s.status);
     return `<span class="ex-news-glow"></span>
       <span class="ex-title">${escapeHtml(t('What’s New'))}</span>
-      <span class="ex-news-sub">${escapeHtml(waiting ? t('Version {v} is available', { v: latest }) : t('PS5 Game Launcher {v}', { v }))}</span>
+      <span class="ex-news-sub">${escapeHtml(waiting ? t('Version {v} is available', { v: latest }) : (window.wolf ? `Wolf TV ${v}` : t('PS5 Game Launcher {v}', { v })))}</span>
       <span class="ex-news-more">${escapeHtml(t(waiting ? 'Get the update' : 'See what changed'))}${icon('chevronRight')}</span>`;
   }
 

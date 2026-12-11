@@ -17,6 +17,7 @@ const { Presence } = require('./presence');
 const { Usage } = require('./usage');
 const { PhoneLink, lanIp } = require('./phone');
 const { McpServer } = require('./mcp');
+const store = require('./store');
 
 module.exports = function setupWolf({ getWin, send, library, settings, system, dataDir, showLauncher }) {
   const linux = process.platform === 'linux';
@@ -163,6 +164,32 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
   });
   handle('qr', (text) => QRCode.toString(String(text), { type: 'svg', margin: 1 }));
 
+  // Profile pictures: any image in ~/Pictures/Wolf TV Avatars shows in Customize › Profile picture;
+  // the one chosen is copied into the launcher's own avatars folder (app://avatar/...).
+  const avatarLib = path.join(os.homedir(), 'Pictures', 'Wolf TV Avatars');
+  const AV_IMG = /\.(png|jpe?g|webp|gif|svg)$/i;
+  const inLib = (file) => { const f = path.resolve(avatarLib, String(file)); return f.startsWith(avatarLib + path.sep) && AV_IMG.test(f) ? f : null; };
+  handle('avatar:library', () => {
+    try { fs.mkdirSync(avatarLib, { recursive: true }); } catch {}
+    let list = [];
+    try { list = fs.readdirSync(avatarLib).filter((n) => AV_IMG.test(n) && !n.startsWith('.')).sort((x, y) => x.localeCompare(y, undefined, { numeric: true })); } catch {}
+    return { dir: avatarLib, files: list };
+  });
+  handle('avatar:read', (file) => {
+    const f = inLib(file);
+    if (!f || !fs.existsSync(f)) return null;
+    const ext = path.extname(f).slice(1).toLowerCase();
+    return { data: fs.readFileSync(f), type: ext === 'svg' ? 'image/svg+xml' : `image/${ext === 'jpg' ? 'jpeg' : ext}` };
+  });
+  handle('avatar:use', async (file) => {
+    const f = inLib(file);
+    if (!f || !fs.existsSync(f)) return null;
+    const name = `${Date.now().toString(36)}${path.extname(f).toLowerCase()}`;
+    const dir = path.join(dataDir, 'avatars');
+    await fs.promises.mkdir(dir, { recursive: true });
+    await fs.promises.copyFile(f, path.join(dir, name));
+    return `app://avatar/${name}`;
+  });
   handle('bg:list', () => {
     const dir = path.join(dataDir, 'wolf', 'backgrounds');
     try { return fs.readdirSync(dir).filter((f) => /\.(png|jpe?g|webp|gif|mp4|webm|mov)$/i.test(f)).map((f) => ({ file: path.join(dir, f), name: f.replace(/^\d+-/, ''), video: /\.(mp4|webm|mov)$/i.test(f) })).reverse(); } catch { return []; }
@@ -212,6 +239,29 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
     usage.start({ id: a.id, name: a.name, flatpakId: a.flatpakId, launch: a.launch }, { profile, kind: 'app' });
     return true;
   });
+  // Wolf Store (renderer/wolf/store.js): Flathub apps, installed for this user.
+  handle('store:app', (id) => store.app(id).catch(() => null));
+  handle('store:search', (q) => store.search(q).catch(() => []));
+  handle('store:installed', () => store.installed());
+  handle('store:jobs', () => [...store.jobs.entries()].map(([id, j]) => ({ id, ...j })));
+  handle('store:install', (id) => store.job('install', id, (p) => event('store-progress', p)).then((ok) => { if (ok) library.scan && library.scan({ silent: true }); return ok; }));
+  handle('store:uninstall', (id) => store.job('uninstall', id, (p) => event('store-progress', p)));
+  handle('store:launch', (id) => store.launch(id));
+  // Open apps (renderer/wolf/switcher.js): Flatpak apps that are running now.
+  handle('running', async () => {
+    const out = await new Promise((r) => require('child_process').execFile('flatpak', ['ps', '--columns=application,pid'], (e, o) => r(e ? '' : String(o))));
+    const seen = new Map();
+    for (const line of out.split('\n')) {
+      const [id] = line.trim().split(/\s+/);
+      if (!id || seen.has(id) || /^org\.(freedesktop|kde|gnome)\./.test(id)) continue;
+      const app = (linux ? require('../linuxapps').scanApps() : []).find((a) => a.flatpakId === id);
+      const info = await store.app(id).catch(() => null);
+      seen.set(id, { id, name: (app && app.name) || (info && info.name) || id.split('.').pop(), icon: (info && info.icon) || null, art: (info && info.screenshots && info.screenshots[0]) || null, since: 0 });
+    }
+    return [...seen.values()];
+  });
+  handle('running:close', (id) => { if (!/^[\w.-]+$/.test(String(id))) return false; require('child_process').execFile('flatpak', ['kill', id], () => {}); return true; });
+  handle('running:focus', (id) => store.launch(id));
   handle('store:open', () => {
     // Bazzite's app store (Bazaar), else KDE Discover: install anything (TikTok, Netflix, browsers…).
     const cp = require('child_process');

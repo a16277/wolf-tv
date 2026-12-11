@@ -13,6 +13,12 @@ import { initCopyPaste, typeFromPhone } from './share.js';
 import { maybeAnnounceWrapped } from './playtime.js';
 import { applyBackground, openCustomize } from './customize.js';
 import { openApps } from './apps.js';
+import { openWolfStore, STORE_SVG } from './store.js';
+import { watchSwitcherButton } from './switcher.js';
+
+// Home's store tile opens Wolf Store (renderer/js/views/home.js and ui/tiles.js check for this).
+window.wolfStore = { open: () => openWolfStore(), svg: STORE_SVG, hero: null };
+(window.wolf ? window.wolf.invoke('wolf:store:app', 'org.vinegarhq.Sober') : Promise.resolve(null)).then((d) => { if (d && d.screenshots && d.screenshots[0]) window.wolfStore.hero = d.screenshots[0]; }).catch(() => {});
 import { playIntro, introEnabled } from './intro.js';
 import { cameraState } from './camera.js';
 import { initAiGlow } from './aiglow.js';
@@ -47,6 +53,7 @@ async function start() {
   on('settings', sendProfile);
 
   /* ------------------------------------------------ shortcuts and long press */
+  watchSwitcherButton();   // hold Create (or F7): open apps
   addEventListener('keydown', (e) => {
     if (e.repeat) return;
     if (e.key === 'F3') { e.preventDefault(); quick(); }

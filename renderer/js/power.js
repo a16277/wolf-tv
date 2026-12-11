@@ -45,7 +45,9 @@ export const askExit = ask('Exit the launcher?', '', 'Exit', exitLauncher, true)
 
 /** The options: { id, label, desc, icon, run }. `close` runs first for the quick menu's own close. */
 export function powerOptions({ close = () => {} } = {}) {
-  return [
+  // Wolf TV is the whole TV: no desktop to exit or minimize to, and it's the TV that turns off.
+  const tv = !!window.wolf;
+  const list = [
     {
       id: 'sleep',
       icon: 'rest',
@@ -56,14 +58,14 @@ export function powerOptions({ close = () => {} } = {}) {
     {
       id: 'shutdown',
       icon: 'powerOff',
-      label: 'Turn Off PC',
+      label: tv ? 'Turn Off' : 'Turn Off PC',
       desc: 'Close all games and apps, and turn off your PC. Select this before unplugging the power cord.',
       run: ask('Turn off the PC?', 'Unsaved work in other apps will be lost.', 'Turn Off', () => api.power('shutdown')),
     },
     {
       id: 'restart',
       icon: 'restart',
-      label: 'Restart PC',
+      label: tv ? 'Restart' : 'Restart PC',
       desc: 'Close all games and apps, and restart your PC.',
       run: ask('Restart the PC?', 'Unsaved work in other apps will be lost.', 'Restart', () => api.power('restart')),
     },
@@ -82,4 +84,5 @@ export function powerOptions({ close = () => {} } = {}) {
       run: () => (close(), api.windowAction('minimize')),
     },
   ];
+  return tv ? list.filter((o) => o.id !== 'exit' && o.id !== 'minimize') : list;
 }

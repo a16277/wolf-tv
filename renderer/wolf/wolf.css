@@ -470,3 +470,119 @@ body.wolf-has-bg #bg-canvas { opacity: 0 !important; }
 @keyframes aig-pulse { 50% { transform: scale(.78) rotate(45deg); } }
 .ai-ic.other { animation: aig-turn 1.1s linear infinite; }
 body:has(.wr-layer.open) #wolf-ai-pill { top: 7rem; }
+
+/* Customize › Profile picture */
+.cu-av-wrap { display: flex; gap: 3rem; align-items: flex-start; }
+.cu-av-me .avatar.cu-av-big { width: 14rem; height: 14rem; font-size: 6rem; flex: none; }
+.cu-av-grid { display: flex; flex-wrap: wrap; gap: 1.6rem; }
+.cu-av { width: 11rem; height: 11rem; padding: 0; border-radius: 50%; overflow: hidden; background: rgba(255, 255, 255, .08); transition: transform .18s ease, box-shadow .18s ease; }
+.cu-av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cu-av-up { background: rgba(255, 255, 255, .12) !important; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .6rem; font-size: 1.5rem; color: rgba(255, 255, 255, .8); border-radius: 1rem; }
+.cu-av-up .ic { width: 3rem; height: 3rem; }
+.cu-av.focused { transform: scale(1.08); box-shadow: 0 0 0 .35rem #fff, 0 1.4rem 3rem rgba(0, 0, 0, .5); }
+
+/* Intro with the local pictures (renderer/wolf/local): as in the CodePen — the controller
+   revealed by a growing circle from its PS button, which pulses between the sticks. */
+.in-logo.local { width: auto; }
+.in-logo-img { display: block; max-width: 30rem; max-height: 22rem; }
+.in-ctl.photo { top: 30vh; width: 130vmin; }
+.in-ctl-img { display: block; width: 130vmin; height: auto; animation: in-circle-photo 3s linear infinite; }
+@keyframes in-circle-photo { 0% { clip-path: circle(5% at 50% 51%); } 45%, 100% { clip-path: circle(100% at 50% 51%); } }
+.in-ctl.photo .in-pulse, .in-ctl.photo .in-ps { top: 51%; }
+.in-ctl.photo .in-ps { width: 5vmin; height: 5vmin; font-size: 1.8vmin; }
+
+/* Wolf Store */
+.ws-page { padding-top: 5rem; }
+.ws-head { display: flex; align-items: center; gap: 2rem; margin-bottom: 3rem; }
+.ws-logo { width: 6rem; height: 6rem; display: grid; place-items: center; border-radius: 1rem; background: linear-gradient(160deg, #5aa9ff, #2a5fc0); }
+.ws-logo svg { width: 4.4rem; height: 4.4rem; }
+.ws-body { display: flex; flex-direction: column; gap: 3.6rem; }
+.ws-top { display: flex; gap: 2.4rem; align-items: stretch; }
+.ws-hero { position: relative; flex: 1; height: 34rem; border-radius: 1rem; overflow: hidden; text-align: left; padding: 0; background: #0d1830; }
+.ws-hero-bg { position: absolute; inset: 0; background: center / cover no-repeat; transform: scale(1.02); transition: transform .6s ease; }
+.ws-hero::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(5, 10, 25, .92) 0%, rgba(5, 10, 25, .55) 45%, rgba(5, 10, 25, 0) 75%); }
+.ws-hero-text { position: absolute; left: 4rem; bottom: 4rem; z-index: 1; display: flex; flex-direction: column; gap: 1rem; max-width: 60rem; }
+.ws-hero-k { font-size: 1.6rem; letter-spacing: .2em; text-transform: uppercase; color: rgba(255, 255, 255, .7); }
+.ws-hero-n { font-size: 6rem; font-weight: 600; line-height: 1; }
+.ws-hero-s { font-size: 2.2rem; color: rgba(255, 255, 255, .85); }
+.ws-hero-cta { align-self: flex-start; margin-top: 1rem; padding: 1.2rem 3.4rem; border-radius: .7rem; background: #fff; color: #111; font-size: 2rem; font-weight: 600; }
+.ws-hero.focused { box-shadow: 0 0 0 .35rem #fff, 0 2rem 4rem rgba(0, 0, 0, .5); }
+.ws-hero.focused .ws-hero-bg { transform: scale(1.06); }
+.ws-search { width: 44rem; display: flex; align-items: center; gap: 1.4rem; padding: 0 2.4rem; border-radius: 1rem; background: rgba(255, 255, 255, .08); height: 8rem; align-self: flex-start; }
+.ws-search .ic { width: 3rem; height: 3rem; opacity: .7; }
+.ws-search-in { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: #fff; font: inherit; font-size: 2.2rem; }
+.ws-search.focused { box-shadow: 0 0 0 .3rem #fff; }
+.ws-sec h3 { font-size: 2.4rem; font-weight: 500; margin: 0 0 1.6rem; }
+.ws-sec[hidden] { display: none; }
+.ws-row-list { display: flex; gap: 2.2rem; overflow-x: auto; padding: 1rem .6rem 1.6rem; scrollbar-width: none; }
+.ws-row-list::-webkit-scrollbar { display: none; }
+.ws-tile { flex: none; width: 17rem; display: flex; flex-direction: column; gap: .8rem; padding: 0; background: none; text-align: left; transition: transform .18s ease; }
+.ws-card { position: relative; width: 17rem; height: 17rem; border-radius: 1rem; background: rgba(255, 255, 255, .08); display: grid; place-items: center; overflow: hidden; }
+.ws-face { width: 10rem; height: 10rem; display: grid; place-items: center; }
+.ws-face img { width: 100%; height: 100%; object-fit: contain; }
+.ws-letter { font-size: 6rem; font-weight: 600; opacity: .6; }
+.ws-n { font-size: 1.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-st { font-size: 1.5rem; color: rgba(255, 255, 255, .6); min-height: 1.8rem; }
+.ws-bar { position: absolute; left: 1.2rem; right: 1.2rem; bottom: 1.2rem; height: .5rem; border-radius: .25rem; background: rgba(255, 255, 255, .15); opacity: 0; }
+.ws-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: #fff; transition: width .3s ease; }
+.ws-tile.busy .ws-bar { opacity: 1; }
+.ws-tile.focused { transform: scale(1.07); }
+.ws-tile.focused .ws-card { box-shadow: 0 0 0 .35rem #fff, 0 1.4rem 3rem rgba(0, 0, 0, .5); }
+.ws-note { font-size: 1.8rem; color: rgba(255, 255, 255, .6); padding: 1rem 0; }
+
+/* Wolf Store › an app */
+.wa-bg { position: absolute; inset: 0; background: center / cover no-repeat; filter: blur(3rem) brightness(.35); transform: scale(1.15); }
+.wa-page { position: relative; padding-top: 7rem; }
+.wa-top { display: flex; gap: 4rem; align-items: flex-start; margin-bottom: 4rem; }
+.wa-icon { width: 22rem; height: 22rem; flex: none; border-radius: 1.2rem; background: rgba(255, 255, 255, .1); display: grid; place-items: center; overflow: hidden; }
+.wa-icon img { width: 70%; height: 70%; object-fit: contain; }
+.wa-meta { display: flex; flex-direction: column; gap: 1.2rem; min-width: 0; }
+.wa-name { font-size: 5.6rem; font-weight: 600; line-height: 1.05; }
+.wa-dev { font-size: 2rem; color: rgba(255, 255, 255, .65); }
+.wa-sum { font-size: 2.4rem; color: rgba(255, 255, 255, .9); max-width: 90rem; }
+.wa-actions { display: flex; gap: 1.6rem; margin-top: 1.4rem; }
+.wa-main { min-width: 22rem; justify-content: center; }
+.wa-remove[hidden], .wa-prog[hidden] { display: none; }
+.wa-prog { display: flex; align-items: center; gap: 1.6rem; width: 50rem; }
+.wa-prog i { display: block; height: .6rem; flex: none; width: 0; max-width: 40rem; border-radius: .3rem; background: #fff; transition: width .3s ease; }
+.wa-prog::before { content: ''; position: absolute; }
+.wa-prog span { font-size: 1.8rem; color: rgba(255, 255, 255, .8); }
+.wa-shots { display: flex; gap: 2rem; overflow-x: auto; padding: 1rem .6rem 1.6rem; scrollbar-width: none; }
+.wa-shot { flex: none; width: 48rem; aspect-ratio: 16 / 10; border-radius: 1rem; background: #111 center / cover no-repeat; }
+.wa-shot.focused { box-shadow: 0 0 0 .35rem #fff; transform: scale(1.03); }
+.wa-desc { font-size: 2rem; line-height: 1.5; color: rgba(255, 255, 255, .8); max-width: 120rem; }
+
+/* Wolf OS logo: the triangles come in by build order, like on the TV's home screen app. */
+.in-logo .wolf-logo { width: 100%; height: auto; overflow: visible; }
+.in-logo .wolf-logo path { opacity: 0; transform-box: fill-box; transform-origin: center; transform: scale(.4) rotate(-20deg); }
+.in-layer.s-logo .in-logo .wolf-logo path { animation: wolf-tri .55s cubic-bezier(.2, .9, .3, 1.25) forwards; animation-delay: calc(var(--o) * 90ms + 150ms); }
+@keyframes wolf-tri { to { opacity: 1; transform: none; } }
+
+/* Wolf Store bag: PlayStation Store's blue around it. */
+.tile-art.store-art:has(.wolf-bag) { background: #24419a; }
+.tile-art.store-art .wolf-bag { width: 78%; height: 78%; }
+.ws-logo { background: #24419a; }
+.ws-logo svg { width: 5.2rem; height: 5.2rem; }
+
+/* Open apps (hold Create) */
+.sw-layer { background: rgba(4, 6, 14, .78); backdrop-filter: blur(2.4rem); display: flex; flex-direction: column; justify-content: center; gap: 3rem; padding: 0 8rem; }
+.sw-head { display: flex; align-items: baseline; justify-content: space-between; }
+.sw-title { font-size: 3.6rem; font-weight: 500; }
+.sw-hint { font-size: 1.8rem; color: rgba(255, 255, 255, .7); white-space: pre; }
+.sw-hint b { display: inline-grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 50%; background: rgba(255, 255, 255, .15); font-size: 1.4rem; }
+.sw-row { display: flex; gap: 3rem; overflow-x: auto; padding: 2rem 1rem; scrollbar-width: none; }
+.sw-row::-webkit-scrollbar { display: none; }
+.sw-card { flex: none; width: 46rem; display: flex; flex-direction: column; gap: 1rem; padding: 0; background: none; text-align: left; transition: transform .22s ease, opacity .3s ease; }
+.sw-pic { width: 46rem; height: 28rem; border-radius: 1rem; background: rgba(255, 255, 255, .08) center / cover no-repeat; display: grid; place-items: center; overflow: hidden; box-shadow: 0 1.6rem 4rem rgba(0, 0, 0, .45); }
+.sw-pic img { width: 12rem; height: 12rem; object-fit: contain; }
+.sw-letter { font-size: 9rem; font-weight: 600; opacity: .5; }
+.sw-name { font-size: 2.4rem; }
+.sw-kind { font-size: 1.6rem; color: rgba(255, 255, 255, .6); }
+.sw-card.focused { transform: scale(1.05); }
+.sw-card.focused .sw-pic { box-shadow: 0 0 0 .35rem #fff, 0 2rem 4rem rgba(0, 0, 0, .55); }
+.sw-card.gone { transform: translateY(-14rem) scale(.9); opacity: 0; }
+.sw-empty { display: flex; flex-direction: column; align-items: center; gap: 1.2rem; font-size: 3rem; padding: 6rem 0; }
+.sw-empty[hidden], .sw-all[hidden] { display: none; }
+.sw-empty .ic { width: 6rem; height: 6rem; opacity: .6; }
+.sw-sub { font-size: 2rem; color: rgba(255, 255, 255, .6); }
+.sw-all { align-self: center; }

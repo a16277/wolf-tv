@@ -239,7 +239,7 @@ export class HomeView {
       // Explore first, where Home starts (as on the PS5).
       items.push({ type: 'explore', key: 'explore' });
       // The Steam Store next to it, where the PS5 has PlayStation Store (when Steam is here).
-      if ((state.info.steam || state.games.some((g) => g.source === 'steam')) && s.homeStore !== false) items.push({ type: 'store', key: 'store' });
+      if ((window.wolfStore || state.info.steam || state.games.some((g) => g.source === 'steam')) && s.homeStore !== false) items.push({ type: 'store', key: 'store' }); // (Wolf TV: its own store)
       if (!state.games.length) items.push({ type: 'add', key: 'add' });
       for (const g of list) items.push({ type: 'game', key: `g:${g.id}`, game: g });
     } else {
@@ -423,7 +423,7 @@ export class HomeView {
           ? it.game.name
           : it.type === 'nowplaying'
             ? appName(sys.media && sys.media.app)
-            : t({ library: 'Game Library', explore: 'Explore', store: 'Steam Store', add: 'Add Games', 'media-empty': 'Media' }[it.type] || '');
+            : t({ library: 'Game Library', explore: 'Explore', store: window.wolfStore ? 'Wolf Store' : 'Steam Store', add: 'Add Games', 'media-empty': 'Media' }[it.type] || '');
     }
     if (animate) replayClass(this.titleEl, 'swap');
   }
@@ -450,6 +450,7 @@ export class HomeView {
       return;
     }
     // The Steam Store: its first featured game's art (streamed from Steam), as the PS5's store tile shows a promotion.
+    if (it && it.type === 'store' && window.wolfStore) { heroBg.set(window.wolfStore.hero || null, { dir }); return; } // (Wolf TV)
     if (it && it.type === 'store') {
       heroBg.set(null, { dir });
       storeFeatured().then((list) => {
@@ -695,13 +696,15 @@ export class HomeView {
       items: [
         { label: 'Profile', icon: 'psUser', run: () => this.router.open('settings', { category: 'users' }) },
         { label: 'Switch User', icon: 'user', run: () => emit('switch-user') },
-        { label: state.window.fullscreen ? 'Switch to Window' : 'Switch to Full Screen', icon: state.window.fullscreen ? 'windowed' : 'maximize', run: () => api.windowAction('toggleFullscreen') },
-        { label: 'Minimize Launcher', icon: 'minimize', run: () => api.windowAction('minimize') },
-        {
-          label: 'Exit Launcher',
-          icon: 'logout',
-          run: askExit,
-        },
+        ...(window.wolf ? [] : [ // (Wolf TV: always full screen, nothing to leave to)
+          { label: state.window.fullscreen ? 'Switch to Window' : 'Switch to Full Screen', icon: state.window.fullscreen ? 'windowed' : 'maximize', run: () => api.windowAction('toggleFullscreen') },
+          { label: 'Minimize Launcher', icon: 'minimize', run: () => api.windowAction('minimize') },
+          {
+            label: 'Exit Launcher',
+            icon: 'logout',
+            run: askExit,
+          },
+        ]),
       ],
     });
   }
@@ -718,7 +721,8 @@ export class HomeView {
     else if (it.type === 'library') this.enterLibrary();
     else if (it.type === 'store') {
       sfx.select();
-      this.router.open('store');
+      if (window.wolfStore) window.wolfStore.open(); // (Wolf TV)
+      else this.router.open('store');
     } else if (it.type === 'media-empty') {
       sfx.select();
       this.router.open('library', { tab: 'media' });

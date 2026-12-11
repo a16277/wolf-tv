@@ -348,8 +348,8 @@ export class HubPanel {
     this.actionDefs = [];
     this.cardDefs = [];
     this.main.append(
-      h('div', { class: 'hub-logo-wrap' }, h('div', { class: 'hub-title big', text: t('Steam Store') })),
-      h('div', { class: 'hub-desc', text: t('Find new games and deals on Steam. Buying happens in Steam; games you own and free games download from here.') })
+      h('div', { class: 'hub-logo-wrap' }, h('div', { class: 'hub-title big', text: window.wolfStore ? 'Wolf Store' : t('Steam Store') })), // (Wolf TV)
+      h('div', { class: 'hub-desc', text: window.wolfStore ? 'Roblox, Discord, Spotify, games, emulators and more. Install them with your controller.' : t('Find new games and deals on Steam. Buying happens in Steam; games you own and free games download from here.') })
     );
   }
 

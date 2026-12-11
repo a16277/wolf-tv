@@ -7,6 +7,49 @@ import { h, openScreen, icon, sfx, wolf, notify, confirmDialog } from './ui.js';
 import { openCameraTest } from './camtest.js';
 import { openPlaytime, openWrapped, wrappedSeason } from './playtime.js';
 import { introEnabled } from './intro.js';
+import { activeProfileId, profiles, updateProfile, pickProfileImage } from '../js/profiles.js';
+import { avatarHtml } from '../js/ui/avatar.js';
+
+/* --------------------------------------------------------- profile picture */
+// Pictures from the "Wolf TV Avatars" folder in Pictures (any images you saved), or one photo picked now.
+async function setProfileImage(url) {
+  if (!url) return;
+  const id = activeProfileId();
+  const old = profiles().find((p) => p.id === id);
+  await updateProfile(id, { image: url });
+  if (old && old.image && old.image !== url) window.api.removeProfileImage(old.image).catch(() => {});
+  notify('Profile picture changed');
+}
+async function avatarSection(sec) {
+  const me = h('div', { class: 'cu-av-me' });
+  const drawMe = () => { me.innerHTML = avatarHtml('cu-av-big'); };
+  drawMe();
+  const lib = (await wolf.invoke('wolf:avatar:library').catch(() => null)) || { dir: '', files: [] };
+  const pick = (file) => {
+    const img = h('img', { alt: '', draggable: 'false' });
+    wolf.invoke('wolf:avatar:read', file).then((r) => { if (r) img.src = URL.createObjectURL(new Blob([r.data], { type: r.type })); }).catch(() => {});
+    return h('button', { class: 'wf cu-av', onclick: async () => { await setProfileImage(await wolf.invoke('wolf:avatar:use', file)); drawMe(); } }, img);
+  };
+  const upload = h('button', { class: 'wf cu-av cu-av-up', onclick: async () => {
+    // The preview in a browser has its own file picker; on the TV, the launcher's file browser.
+    if (wolf.previewPickImage) await setProfileImage(await wolf.previewPickImage());
+    else await pickProfileImage(activeProfileId());
+    drawMe();
+  } }, h('span', { html: icon('image') }), h('span', {}, 'Upload photo'));
+  const plain = h('button', { class: 'wf cu-av cu-av-up', onclick: async () => {
+    const id = activeProfileId();
+    const old = profiles().find((p) => p.id === id);
+    await updateProfile(id, { image: null });
+    if (old && old.image) window.api.removeProfileImage(old.image).catch(() => {});
+    drawMe();
+    notify('Profile picture removed');
+  } }, h('span', { html: icon('user') }), h('span', {}, 'No picture'));
+  return sec('Profile picture',
+    h('div', { class: 'cu-av-wrap' }, me, h('div', { class: 'cu-av-grid' }, upload, ...lib.files.map(pick), plain)),
+    h('div', { class: 'cu-note', 'data-copy': lib.dir }, lib.files.length
+      ? `Add more by saving pictures into: ${lib.dir}`
+      : `Save the pictures you like into this folder and they show up here: ${lib.dir}`));
+}
 
 /* ------------------------------------------------------------ backgrounds */
 // Made here (gradients that move slowly), so they work offline and belong to Wolf TV.
@@ -85,6 +128,8 @@ export async function openCustomize({ section = null } = {}) {
 
   const sec = (title, ...kids) => h('section', { class: 'cu-sec' }, h('h3', {}, title), ...kids);
   const current = JSON.parse(localStorage.getItem('wolf.bg') || 'null');
+
+  body.append(await avatarSection(sec));
 
   // Backgrounds
   const uploads = await wolf.invoke('wolf:bg:list').catch(() => []);

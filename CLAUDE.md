@@ -48,6 +48,9 @@ So all Wolf TV work is *added next to* the original code:
   disc art via `ninArt`.
 - `main/preload.js`: a second bridge, `window.wolf` (`invoke`/`send` only on `wolf:*` channels, `on` for `wolf:event`).
 - `renderer/index.html`: `wolf/wolf.css`, `wolf/wolf.js`, and `'wasm-unsafe-eval'` in the CSP (MediaPipe).
+- `renderer/js/views/home.js`, `ui/tiles.js`, `ui/gamehub.js`: the store tile is Wolf Store when `window.wolfStore` is set.
+- `renderer/js/power.js`, `views/home.js`, `views/boot.js`, `ui/explore.js`: with `window.wolf`, no Exit/Minimize Launcher,
+  "Turn Off" / "Restart", "Welcome Back to Wolf TV", "Wolf TV <version>".
 - `package.json`: `dist:linux` script, `build.linux` (AppImage), deps `ws` + `qrcode`, devDep `@mediapipe/tasks-vision`.
 
 ## Main side — `main/wolf/`
@@ -78,6 +81,19 @@ by default) · `ui.js` (screens on the launcher's own overlay stack, spatial nav
 colour, "I can't see you", GPU→CPU fallback) · `camtest.js` · `devmode.js` (7 presses on the version) · `aiglow.js` ·
 `share.js` (sheet + hold-A copy/paste) · `playtime.js` (weekly report + Year in Review, 1 Dec–15 Jan) · `customize.js`
 (backgrounds, phone, intro, Discord, standby, game folders) · `apps.js` (Apple TV-style grid) · `wolf.css`.
+
+## Added in the Mac session (branch mac-preview)
+- `tools/preview/` + `Testar UI no Mac.command`: the UI in a normal browser (http://localhost:5178) with a fake back end
+  (`mock.js`), sample games with Steam art, real Flathub data for the store. Nothing runs on the Mac.
+- `renderer/wolf/logo.js`: the real Wolf TV logo = Wolf OS's low-poly wolf (25 triangles from its WolfLogoView), used in
+  the intro (builds triangle by triangle) and on the Wolf Store bag (PS Store-style bag with the wolf).
+- `renderer/wolf/store.js` + `main/wolf/store.js`: **Wolf Store** (Flathub; `flatpak --user`, no password), on Home's store
+  tile and in Apps. `renderer/wolf/switcher.js`: open apps (hold Create / F7), close one or all.
+- Customize › Profile picture: pictures from `~/Pictures/Wolf TV Avatars` or an uploaded photo. He wanted Sony's PS5
+  avatars from Google: not fetched or committed (the repo is public); he saves the pictures there himself.
+- `renderer/wolf/local/` (gitignored): pictures that aren't ours (the CodePen's DualSense line art for the intro, an
+  optional `logo.png`/`logo.svg`).
+- He dropped the webcam "fake VR" for Roblox. The TV PC will run **Bazzite** (it has Windows right now).
 
 ## Status
 All 13 requested features are built and were tested in a virtual screen (Xvfb + Electron), packaged AppImage included.

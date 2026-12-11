@@ -8,13 +8,13 @@ import { openCustomize } from './customize.js';
 import { openPlaytime } from './playtime.js';
 import { openCameraTest } from './camtest.js';
 import { openQuickSettings } from './quicksettings.js';
+import { openWolfStore, STORE_SVG } from './store.js';
 
-const STORE_SVG = `<svg viewBox="100 100 312 340"><path d="M196 168V128a46 50 0 0 1 92 0V168M232 168V128a46 50 0 0 1 92 0V168" fill="none" stroke="#e07a43" stroke-width="16" stroke-linecap="round"/><path d="M120 170L372 166 384 430 112 410Z" fill="#fff"/><g transform="translate(248 282)" fill="#4a86d0"><path d="M-72 -112L-38 -58Q0 -70 38 -58L72 -112L82 -40Q90 -14 78 8L96 14Q80 34 58 36L70 46Q46 56 28 52Q18 96 0 116Q-18 96 -28 52Q-46 56 -70 46L-58 36Q-80 34 -96 14L-78 8Q-90 -14 -82 -40Z"/></g></svg>`;
 
 const OWN = [
   { id: 'wolf-settings', name: 'Settings', glyph: 'settings', bg: ['#8e8e93', '#48484a'], open: () => openQuickSettings() },
   { id: 'wolf-customize', name: 'Customize', glyph: 'palette', bg: ['#ff6b6b', '#845ef7'], open: () => openCustomize() },
-  { id: 'wolf-store', name: 'Store', svg: STORE_SVG, bg: ['#5aa9ff', '#2a5fc0'], open: () => { wolf.invoke('wolf:store:open'); notify('Opening the Store', 'Install anything: apps, games, TikTok, Netflix…'); } },
+  { id: 'wolf-store', name: 'Wolf Store', svg: STORE_SVG, bg: ['#5aa9ff', '#2a5fc0'], open: () => openWolfStore() },
   { id: 'wolf-playtime', name: 'Play time', glyph: 'clock', bg: ['#30d158', '#0a7d3b'], open: () => openPlaytime() },
   { id: 'wolf-camera', name: 'Camera', glyph: 'camera', bg: ['#3a3a3c', '#1c1c1e'], open: () => openCameraTest() },
 ];
