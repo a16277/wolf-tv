@@ -28,7 +28,7 @@ export async function openCameraTest() {
 
   async function nextCamera() {
     const cams = await listCameras();
-    if (cams.length < 2) { diag.prepend(h('div', { class: 'ct-d info' }, 'Only one camera found. Plug in another (a webcam, or the TV\'s / monitor\'s own camera over USB).')); return; }
+    if (cams.length < 2) { diag.prepend(h('div', { class: 'ct-d info' }, h('span', { html: icon('info') }), 'Only one camera found. Plug in another (a webcam, or the TV\'s / monitor\'s own camera over USB).')); return; }
     const cur = _test.S.deviceId;
     const i = cams.findIndex((c) => c.deviceId === cur);
     await startCamera({ deviceId: cams[(i + 1) % cams.length].deviceId });
@@ -68,7 +68,7 @@ export async function openCameraTest() {
     stats.append(...[h('span', {}, `${st.fps} FPS`), h('span', {}, `${st.latency} ms`), h('span', {}, `${st.players} ${st.players === 1 ? 'person' : 'people'}`), st.light ? h('span', {}, 'Light mode') : null].filter(Boolean));
     diag.innerHTML = '';
     const list = st.diag.length ? st.diag : [{ level: 'ok', text: 'Everything looks good.' }];
-    for (const d of list) diag.append(h('div', { class: `ct-d ${d.level}` }, d.text));
+    for (const d of list) diag.append(h('div', { class: `ct-d ${d.level}` }, h('span', { html: icon(d.level === 'ok' ? 'check' : 'info') }), h('span', {}, d.text)));
     if (!ok && st.message) { ctx.fillStyle = '#10141c'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
     setTimeout(refresh, 500);
   };

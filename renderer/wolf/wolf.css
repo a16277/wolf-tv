@@ -188,11 +188,9 @@ body.wolf-dnd #toasts { display: none !important; }
 .ct-stats span { padding: .8rem 1.6rem; border-radius: 99rem; background: rgba(0, 0, 0, .55); font-size: 2rem; font-variant-numeric: tabular-nums; }
 .ct-side { display: flex; flex-direction: column; gap: 1.6rem; }
 .ct-diag { display: flex; flex-direction: column; gap: 1rem; }
-.ct-d { padding: 1.6rem 2rem; border-radius: 1.8rem; font-size: 2.1rem; line-height: 1.35; background: rgba(255, 255, 255, .07); border-left: .6rem solid #8e8e93; }
-.ct-d.ok { border-color: var(--w-green); }
-.ct-d.warn { border-color: #ff9f0a; }
-.ct-d.error { border-color: var(--w-red); }
-.ct-d.info { border-color: var(--w-blue); }
+.ct-d { display: flex; align-items: flex-start; gap: 1.4rem; padding: 1.6rem 2rem; border-radius: 1.8rem; font-size: 2.1rem; line-height: 1.35; background: rgba(255, 255, 255, .07); }
+.ct-d .ic { flex: none; width: 2.6rem; height: 2.6rem; margin-top: .1rem; opacity: .85; }
+.ct-d.ok { background: rgba(255, 255, 255, .05); color: rgba(255, 255, 255, .8); }
 .ct-tip { font-size: 1.9rem; color: rgba(255, 255, 255, .55); line-height: 1.4; margin-top: auto; }
 .cam-lost { position: fixed; inset: 0; z-index: 480; display: grid; place-content: center; justify-items: center; gap: 2rem; background: rgba(5, 7, 12, .8); backdrop-filter: blur(2rem); opacity: 0; transition: opacity .5s; pointer-events: none; text-align: center; }
 .cam-lost.on { opacity: 1; }
@@ -453,16 +451,14 @@ body.wolf-has-bg #bg-canvas { opacity: 0 !important; }
 @keyframes aig-spin { to { --aig-ang: 360deg; } }
 .aig-inner { position: absolute; inset: 0; box-shadow: inset 0 0 8rem 1.6rem color-mix(in srgb, var(--ai) 55%, transparent); animation: aig-breathe 2.6s ease-in-out infinite; }
 @keyframes aig-breathe { 50% { box-shadow: inset 0 0 9rem 2rem color-mix(in srgb, var(--ai) 25%, transparent); } }
-.aig-badge { position: absolute; left: 50%; bottom: 4rem; display: flex; align-items: center; gap: 2rem; padding: 1.6rem 3.4rem 1.6rem 1.8rem; border-radius: 99rem;
-  background: rgba(18, 20, 26, .86); backdrop-filter: blur(2.4rem); border: 1px solid color-mix(in srgb, var(--ai) 55%, transparent);
-  box-shadow: 0 1.6rem 4rem rgba(0, 0, 0, .5), 0 0 3rem color-mix(in srgb, var(--ai) 30%, transparent);
-  transform: translate(-50%, 3rem); opacity: 0; transition: transform .7s var(--w-ease), opacity .5s; font-family: var(--font); color: #fff; }
-#wolf-ai-glow.on .aig-badge { transform: translate(-50%, 0); opacity: 1; }
-.aig-icon { width: 6.4rem; height: 6.4rem; display: grid; place-items: center; color: var(--ai); }
+.aig-badge { position: absolute; right: 4.4rem; bottom: 3.6rem; display: flex; align-items: center; gap: 1.6rem; font-family: var(--font); color: #fff;
+  transform: translateY(2rem); opacity: 0; transition: transform .7s var(--w-ease), opacity .5s; filter: drop-shadow(0 .4rem 1.6rem rgba(0, 0, 0, .6)); }
+#wolf-ai-glow.on .aig-badge { transform: none; opacity: 1; }
+.aig-icon { order: 2; width: 7.2rem; height: 7.2rem; display: grid; place-items: center; color: var(--ai); }
 .ai-ic { width: 100%; height: 100%; }
-.aig-text { display: flex; flex-direction: column; gap: .3rem; }
-.aig-who { font-size: 2.4rem; font-weight: 600; }
-.aig-label { font-size: 2rem; color: rgba(255, 255, 255, .72); }
+.aig-text { display: flex; flex-direction: column; align-items: flex-end; gap: .2rem; }
+.aig-who { font-size: 1.8rem; font-weight: 600; color: rgba(255, 255, 255, .75); letter-spacing: .02em; }
+.aig-label { font-size: 2.3rem; font-weight: 500; color: #fff; }
 /* Claude: rays growing one after another, the sun turning slowly */
 .ai-ic.claude { animation: aig-turn 9s linear infinite; }
 .ai-ic.claude .ray { transform-box: view-box; animation: aig-ray 1.4s ease-in-out infinite; animation-delay: calc(var(--i) * -0.117s); stroke-dasharray: 38; }

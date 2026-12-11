@@ -43,7 +43,7 @@ export function initAiGlow() {
     if (kind !== a.ai) { kind = a.ai; iconBox.innerHTML = aiIcon(a.ai); }
     glow.style.setProperty('--ai', ai.color);
     glow.style.setProperty('--ai2', ai.color2);
-    who.textContent = `${ai.name} is working`;
+    who.textContent = ai.name;
     label.textContent = `${a.label}…`;
     glow.classList.add('on', 'busy');
     clearTimeout(hideT);
