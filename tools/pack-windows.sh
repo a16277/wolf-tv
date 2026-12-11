@@ -7,7 +7,7 @@ OUT="dist/Wolf TV para Windows"
 rm -rf "$OUT" "$OUT.zip"
 mkdir -p "$OUT/native"
 cp -r dist/win-unpacked "$OUT/app"
-cp install/windows/INSTALAR.cmd install/windows/setup.ps1 install/windows/WolfShell.cs "install/windows/Back to Wolf TV.cmd" "$OUT/"
+cp install/windows/INSTALAR.cmd install/windows/ATUALIZAR.cmd install/windows/setup.ps1 install/windows/WolfShell.cs "install/windows/Back to Wolf TV.cmd" "$OUT/"
 cp install/windows/GUIA.md "$OUT/GUIA.md"
 cp main/native/syshelper.cs main/native/build.cmd "$OUT/native/"
 (cd dist && zip -qr9 "Wolf TV para Windows.zip" "Wolf TV para Windows")

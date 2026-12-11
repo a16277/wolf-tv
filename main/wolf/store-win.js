@@ -68,10 +68,14 @@ async function remember(id, entry) {
 function forget(id) { const apps = readApps(); delete apps[id]; writeApps(apps); }
 
 /* -------------------------------------------------------------- winget */
-function winget(args, onData, timeout = 30 * 60 * 1000) {
-  return new Promise((resolve) => {
+// winget is slow on this PC (10-60 s, lots of CPU): it runs one at a time, at low priority,
+// and the store never waits for it: it answers from the last saved list and refreshes behind.
+let chain = Promise.resolve();
+function winget(args, onData, timeout = 30 * 60 * 1000, { low = false } = {}) {
+  const run = () => new Promise((resolve) => {
     let p;
     try { p = spawn('winget', args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { resolve({ code: -1, out: e.message }); return; }
+    if (low) try { os.setPriority(p.pid, os.constants.priority.PRIORITY_LOW); } catch {}
     let out = '';
     const t = setTimeout(() => { try { p.kill(); } catch {} }, timeout);
     const read = (b) => { const s = String(b); out += s; if (onData) onData(s); };
@@ -80,23 +84,40 @@ function winget(args, onData, timeout = 30 * 60 * 1000) {
     p.on('error', (e) => { clearTimeout(t); resolve({ code: -1, out: e.message }); });
     p.on('close', (code) => { clearTimeout(t); resolve({ code, out }); });
   });
+  const next = chain.then(run, run);
+  chain = next.catch(() => {});
+  return next;
 }
 const AGREE = ['--accept-source-agreements', '--disable-interactivity'];
 
+// Saved between runs, so the store opens instantly even right after the PC starts.
+const STATE = path.join(DIR, 'store-state.json');
+let state = (() => { try { return JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch { return { winget: [], updates: [], at: 0, updAt: 0 }; } })();
+const saveState = () => { try { fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(STATE, JSON.stringify(state)); } catch {} };
+let onChange = () => {};
+const setOnChange = (fn) => { onChange = fn || (() => {}); };
+
 // winget export lists every installed app winget knows, as JSON (its tables cut long ids short).
-let cache = { at: 0, ids: new Set() };
-async function wingetInstalled(fresh = false) {
-  if (!fresh && Date.now() - cache.at < 60000) return cache.ids;
-  const file = path.join(os.tmpdir(), `wolf-winget-${process.pid}.json`);
-  await winget(['export', '-o', file, '--include-versions', ...AGREE], null, 120000);
-  const ids = new Set();
-  try {
-    const j = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
-    for (const src of j.Sources || []) for (const p of src.Packages || []) ids.add(String(p.PackageIdentifier).toLowerCase());
-  } catch {}
-  try { fs.rmSync(file, { force: true }); } catch {}
-  cache = { at: Date.now(), ids };
-  return ids;
+let exporting = null;
+function refreshInstalled() {
+  if (exporting) return exporting;
+  exporting = (async () => {
+    const file = path.join(os.tmpdir(), `wolf-winget-${process.pid}.json`);
+    await winget(['export', '-o', file, ...AGREE], null, 180000, { low: true });
+    const ids = [];
+    try {
+      const j = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+      for (const src of j.Sources || []) for (const pk of src.Packages || []) ids.push(String(pk.PackageIdentifier).toLowerCase());
+    } catch {}
+    try { fs.rmSync(file, { force: true }); } catch {}
+    if (ids.length) {
+      const changed = ids.sort().join() !== [...(state.winget || [])].sort().join();
+      state.winget = ids; state.at = Date.now(); saveState();
+      if (changed) onChange();
+    }
+    exporting = null;
+  })();
+  return exporting;
 }
 
 function fortniteInstalled() {
@@ -106,15 +127,18 @@ function fortniteInstalled() {
   } catch { return false; }
 }
 
-/** Ids (the store's) of what's installed. */
+/** Ids (the store's) of what's installed: straight away, from the last list (refreshed behind, every 2 min at most). */
 async function installed() {
-  const have = await wingetInstalled();
+  if (Date.now() - (state.at || 0) > 120000) refreshInstalled();
+  const have = new Set(state.winget || []);
+  const menu = win.startMenuApps();   // (cached)
+  const inMenu = (re) => menu.some((a) => re.test(a.name));
   const apps = readApps();
   const out = [];
   for (const [id, w] of Object.entries(WIN)) {
     if (w.fortnite) { if (fortniteInstalled()) out.push(id); continue; }
     if (w.web) { if (apps[id]) out.push(id); continue; }
-    if (w.winget && (have.has(w.winget.toLowerCase()) || (w.lnk && win.findShortcut(w.lnk)))) out.push(id);
+    if (w.winget && (have.has(w.winget.toLowerCase()) || (w.lnk && inMenu(w.lnk)))) out.push(id);
   }
   for (const id of Object.keys(apps)) if (id.startsWith('web:') && !WIN[id] && !out.includes(id)) out.push(id);
   if (apps['web:xcloud'] && !out.includes('web:xcloud')) out.push('web:xcloud');
@@ -124,17 +148,30 @@ async function installed() {
 let lastInstalled = [];
 const installedSync = () => lastInstalled;
 
-/** Ids with an update waiting. */
-async function updates() {
-  const r = await winget(['upgrade', '--include-unknown', ...AGREE], null, 120000);
-  const lines = r.out.split(/\r?\n/);
-  const out = [];
-  for (const [id, w] of Object.entries(WIN)) {
-    if (!w.winget || w.fortnite) continue;
-    const key = w.winget.slice(0, 18).toLowerCase();
-    if (lines.some((l) => l.toLowerCase().includes(key))) out.push(id);
-  }
-  return out;
+/** Ids with an update waiting: the last check (winget upgrade runs behind, every 6 hours at most). */
+let checking = null;
+function checkUpdates() {
+  if (checking) return checking;
+  checking = (async () => {
+    const r = await winget(['upgrade', '--include-unknown', ...AGREE], null, 180000, { low: true });
+    if (r.code === -1) { checking = null; return; }
+    const lines = r.out.split(/\r?\n/).map((l) => l.toLowerCase());
+    const out = [];
+    for (const [id, w] of Object.entries(WIN)) {
+      if (!w.winget || w.fortnite) continue;
+      const key = w.winget.slice(0, 18).toLowerCase();
+      if (lines.some((l) => l.includes(key))) out.push(id);
+    }
+    const changed = out.join() !== (state.updates || []).join();
+    state.updates = out; state.updAt = Date.now(); saveState();
+    if (changed) onChange();
+    checking = null;
+  })();
+  return checking;
+}
+async function updates({ wait = false } = {}) {
+  if (Date.now() - (state.updAt || 0) > 6 * 3600 * 1000) { const c = checkUpdates(); if (wait) await c; }
+  return (state.updates || []).slice();
 }
 
 const jobs = new Map();
@@ -167,7 +204,10 @@ function job(kind, id, onProgress, entry) {
         : ['uninstall', ...common];
     const r = await winget(args, read);
     jobs.delete(id);
-    cache.at = 0;
+    state.at = 0;
+    if (kind !== 'install') { state.updates = (state.updates || []).filter((x) => x !== id); saveState(); }
+    win.forgetStartMenu();
+    setTimeout(refreshInstalled, 2000);
     // 0 = done; -1978335189 = already installed / nothing to update: fine too.
     const ok = r.code === 0 || r.code === -1978335189 || r.code === 0x8A15002B;
     if (!ok) {
@@ -251,4 +291,4 @@ async function libraryEntries() {
   return out.filter((g) => g.category !== 'app');
 }
 
-module.exports = { WIN, supported, installed, installedSync, updates, job, installWeb, removeWeb, launch, libraryEntries, jobs };
+module.exports = { setOnChange, refreshInstalled, checkUpdates, WIN, supported, installed, installedSync, updates, job, installWeb, removeWeb, launch, libraryEntries, jobs };

@@ -229,7 +229,7 @@ if (process.platform === 'win32') {
     installed: w.installed, installedSync: w.installedSync, updates: w.updates, launch: w.launch,
     job: (kind, id, tell, entry) => w.job(kind, id, tell, entry), installWeb: w.installWeb, removeWeb: w.removeWeb, jobs: w.jobs,
     search: async () => [], collection: async () => ({ hits: [], total: 0 }),
-    supported: () => Object.keys(w.WIN), libraryEntries: w.libraryEntries,
+    supported: () => Object.keys(w.WIN), libraryEntries: w.libraryEntries, setOnChange: w.setOnChange,
   });
 }
 module.exports = exported;

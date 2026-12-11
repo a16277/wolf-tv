@@ -8,7 +8,9 @@
 #     Game Bar off (it would open with the PS button), Windows Update never restarts while in use.
 #  5. Signs in by itself and opens Wolf TV instead of the Windows desktop.
 
-param([switch]$NoApps, [switch]$NoClean, [switch]$NoShell)
+param([switch]$NoApps, [switch]$NoClean, [switch]$NoShell, [switch]$Update)
+# -Update (ATUALIZAR.cmd): only the new Wolf TV, nothing else is redone.
+if ($Update) { $NoApps = $true; $NoClean = $true; $NoShell = $true }
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
@@ -174,6 +176,13 @@ if ($NoClean) { Warn 'saltado (-NoClean)' } else {
 
 # ------------------------------------------------------------- 4. TV settings
 Step 4 'Definicoes de TV'
+# The right time (a wrong clock makes every secure site, and so every picture, fail).
+tzutil /s 'GMT Standard Time' 2>$null
+Set-Service w32time -StartupType Automatic -ErrorAction SilentlyContinue
+Start-Service w32time -ErrorAction SilentlyContinue
+w32tm /resync /force 2>$null | Out-Null
+RegSet 'HKLM:\SYSTEM\CurrentControlSet\Services\tzautoupdate' 'Start' 3
+Ok "relogio certo: $(Get-Date -Format 'dd/MM/yyyy HH:mm')"
 powercfg /hibernate off | Out-Null
 powercfg /change standby-timeout-ac 0 | Out-Null
 powercfg /change monitor-timeout-ac 0 | Out-Null
@@ -238,6 +247,16 @@ else {
   Ok 'ao ligar o PC aparece logo a Wolf TV (o ambiente de trabalho do Windows nunca aparece)'
 }
 
+if ($Update) {
+  Stop-Transcript | Out-Null
+  Write-Host ''
+  Write-Host '  Wolf TV atualizada!' -ForegroundColor Green
+  $shell = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction SilentlyContinue).Shell
+  if ($shell -like '*WolfShell*') { Start-Process "$Root\WolfShell.exe"; Write-Host '  A Wolf TV vai abrir agora.' }
+  else { Write-Host "  Para voltar a TV: duplo clique em 'Back to Wolf TV' no ambiente de trabalho." }
+  Read-Host '  Enter para fechar'
+  exit 0
+}
 Write-Host ''
 Write-Host '  Pronto!' -ForegroundColor Green
 Write-Host '  Ambiente de trabalho do Windows (para manutencao): Wolf TV > Developer Mode > Windows desktop.'

@@ -117,7 +117,10 @@ const START_DIRS = [
 const SKIP_LNK = /uninstall|remove|readme|help|manual|website|documentation|license|release notes|safe mode|debug|config|settings tool|administrative|accessibility|accessories|system tools|windows (powershell|tools)|command prompt|wolf tv|ps5 game launcher|steam support|crash/i;
 
 /** Every app shortcut in the Start menu: [{ name, lnk }], one per name. */
+let menuCache = { at: 0, list: [] };
+function forgetStartMenu() { menuCache.at = 0; }
 function startMenuApps() {
+  if (Date.now() - menuCache.at < 30000) return menuCache.list;
   const out = new Map();
   const walk = (dir, depth) => {
     let list = [];
@@ -132,7 +135,8 @@ function startMenuApps() {
     }
   };
   for (const d of START_DIRS) walk(d, 0);
-  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+  menuCache = { at: Date.now(), list: [...out.values()].sort((a, b) => a.name.localeCompare(b.name)) };
+  return menuCache.list;
 }
 /** The Start menu shortcut whose name matches. */
 function findShortcut(re) {
@@ -165,4 +169,4 @@ function openPath(target) {
   return shell.openPath(target).then((err) => !err);
 }
 
-module.exports = { IS_WIN, run, ps, psJson, network, setWifi, setAirplane, power, processNames, killImage, killPid, windows, startMenuApps, findShortcut, edgePath, openWebApp, openPath };
+module.exports = { IS_WIN, run, ps, psJson, network, setWifi, setAirplane, power, processNames, killImage, killPid, windows, startMenuApps, forgetStartMenu, findShortcut, edgePath, openWebApp, openPath };

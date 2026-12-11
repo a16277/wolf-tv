@@ -103,8 +103,9 @@ abrir sozinha.
 - **Voltar à Wolf TV:** no ambiente de trabalho, duplo clique em **Back to Wolf TV**.
 - **Emergência** (ecrã preto, nada responde): **Ctrl + Shift + Esc** abre o Gestor de Tarefas. Em
   **Executar nova tarefa**, escreve `C:\WolfTV\Back to Wolf TV.cmd` (ou `explorer.exe` para veres os ficheiros).
-- **Atualizar a Wolf TV:** extrai o zip novo e corre outra vez o **`INSTALAR.cmd`**. As tuas definições, perfis
-  e jogos ficam.
+- **Atualizar a Wolf TV:** vai ao ambiente de trabalho (acima), descarrega o zip novo, extrai e faz duplo clique
+  em **`ATUALIZAR.cmd`**. Só troca a Wolf TV: as apps, os jogos, as definições e os perfis ficam. Depois abre
+  **Back to Wolf TV**.
 - **Se alguma coisa falhar na instalação:** o registo fica em `C:\WolfTV\setup-log.txt`. Manda-o ao Claude
   com uma foto do ecrã.
 

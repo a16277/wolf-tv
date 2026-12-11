@@ -312,16 +312,39 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
     if (win) { const m = /^pid:(\d+)$/.exec(String(id)); if (!m) return false; return system.request('focusProc', { pid: +m[1] }).then(() => true, () => false); }
     return store.launch(id);
   });
+  // The store's lists changed behind (winget finished checking): the open store redraws.
+  if (store.setOnChange) store.setOnChange(() => event('store-changed'));
+  // A picture the screen couldn't load itself: fetched here instead (and kept for a while).
+  const imgCache = new Map();
+  handle('img', async (url) => {
+    url = String(url || '');
+    if (!/^https:\/\//.test(url)) return null;
+    if (imgCache.has(url)) return imgCache.get(url);
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const type = (r.headers.get('content-type') || 'image/jpeg').split(';')[0];
+      if (!/^image\//.test(type)) throw new Error(type);
+      const data = `data:${type};base64,${Buffer.from(await r.arrayBuffer()).toString('base64')}`;
+      if (imgCache.size > 300) imgCache.delete(imgCache.keys().next().value);
+      imgCache.set(url, data);
+      return data;
+    } catch (e) {
+      sys.log('warn', 'store', `Picture didn't load: ${url.slice(0, 120)} (${(e && (e.cause && e.cause.code || e.message)) || e})`);
+      return null;
+    }
+  });
   handle('store:supported', () => (store.supported ? store.supported() : null));
   // Apps keep themselves up to date: a minute after start, then every 6 hours, everything with an
   // update waiting is updated in the background (an app that's open gets it next time it starts).
   // Off with Customize's setting wolfAutoUpdate = false.
   const autoUpdate = async () => {
     if (!wolfOs || S.wolfAutoUpdate === false) return;
-    const ups = await store.updates().catch(() => []);
+    const ups = await store.updates({ wait: true }).catch(() => []);
     for (const id of ups) await store.job('update', id, tell).catch(() => {});
   };
-  if (wolfOs) { setTimeout(autoUpdate, 60 * 1000).unref(); setInterval(autoUpdate, 6 * 3600 * 1000).unref(); }
+  // (Windows: 10 minutes after start, so winget doesn't slow the PC down while it's starting)
+  if (wolfOs) { setTimeout(autoUpdate, (win ? 10 * 60 : 60) * 1000).unref(); setInterval(autoUpdate, 6 * 3600 * 1000).unref(); }
   handle('store:autoUpdate', (on) => { if (typeof on === 'boolean') { S.wolfAutoUpdate = on; settings.saveSoon(); } return S.wolfAutoUpdate !== false; });
   handle('store:open', () => {
     if (win) { require('electron').shell.openExternal('ms-windows-store://home'); return true; }
