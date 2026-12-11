@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bag" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#63b6f2"/>
+      <stop offset="1" stop-color="#3f78c4"/>
+    </linearGradient>
+    <linearGradient id="side" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4c8fd6"/>
+      <stop offset="1" stop-color="#2f5fa6"/>
+    </linearGradient>
+  </defs>
+  <!-- handles -->
+  <path d="M196 168 V128 a46 50 0 0 1 92 0 V168" fill="none" stroke="#e07a43" stroke-width="16" stroke-linecap="round"/>
+  <path d="M232 168 V128 a46 50 0 0 1 92 0 V168" fill="none" stroke="#e07a43" stroke-width="16" stroke-linecap="round"/>
+  <!-- bag: front face + thin side, slightly tilted like a store bag -->
+  <path d="M120 170 L372 166 L384 430 L112 410 Z" fill="url(#bag)"/>
+  <path d="M372 166 L396 176 L404 416 L384 430 Z" fill="url(#side)"/>
+  <!-- wolf head (front view): ears, cheek tufts, muzzle, eyes cut out -->
+  <g transform="translate(248 282)">
+    <!-- head: tall ears, wide cheek fur, long narrow snout -->
+    <path fill="#fff" d="
+      M-72 -112 L-38 -58 Q0 -70 38 -58 L72 -112 L82 -40
+      Q90 -14 78 8 L96 14 Q80 34 58 36 L70 46 Q46 56 28 52
+      Q18 96 0 116 Q-18 96 -28 52 Q-46 56 -70 46 L-58 36
+      Q-80 34 -96 14 L-78 8 Q-90 -14 -82 -40 Z"/>
+    <path fill="url(#bag)" d="M-62 -90 L-44 -58 L-66 -48 Z"/>
+    <path fill="url(#bag)" d="M62 -90 L44 -58 L66 -48 Z"/>
+    <path fill="url(#bag)" d="M-54 -18 L-16 -4 L-22 8 Q-44 6 -54 -18 Z"/>
+    <path fill="url(#bag)" d="M54 -18 L16 -4 L22 8 Q44 6 54 -18 Z"/>
+    <path fill="url(#bag)" d="M-4 4 L4 4 L4 72 L-4 72 Z"/>
+    <path fill="url(#bag)" d="M-15 72 Q0 64 15 72 Q8 88 0 90 Q-8 88 -15 72 Z"/>
+  </g>
+</svg>
