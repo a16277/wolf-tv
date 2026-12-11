@@ -25,6 +25,8 @@ const PORT = 8770;
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 // Commands that delete, install or restart: confirmed on the TV (unless unlimited).
 const RISKY = /\b(rm|rmdir|shred|dd|mkfs|wipefs|truncate|mv|chmod|chown|kill|pkill|killall|reboot|shutdown|poweroff|halt|systemctl\s+(stop|restart|disable|mask|reboot|poweroff|suspend)|rpm-ostree|dnf|yum|apt|pip|npm\s+(i|install|uninstall|rm)|flatpak\s+(install|uninstall|remove|update)|ujust|git\s+(push|reset|clean|checkout)|adb\s+(install|uninstall|reboot|shell\s+rm))\b|>\s*\/|curl[^|]*\|\s*(ba)?sh/;
+// Windows (PowerShell / cmd) has its own words for the same things.
+const RISKY_WIN = /\b(remove-item|rm|ri|del|erase|rd|rmdir|format(-volume)?|clear-disk|move-item|mv|move|stop-process|taskkill|kill|stop-computer|restart-computer|shutdown|stop-service|restart-service|set-service|reg\s+(add|delete)|remove-itemproperty|set-itemproperty|new-itemproperty|winget\s+(install|uninstall|upgrade)|choco|scoop|pip|npm\s+(i|install|uninstall|rm)|git\s+(push|reset|clean|checkout)|bcdedit|diskpart|cipher|icacls|takeown|invoke-expression|iex)\b|>\s*[a-z]:\\/i;
 
 class McpServer {
   constructor({ ctx, confirm, onState, onActivity }) {
@@ -165,12 +167,17 @@ class McpServer {
 
   exec(command, timeoutS = 60) {
     return new Promise((resolve) => {
-      const c = spawn('bash', ['-lc', command], { detached: true, env: process.env });
+      const c = process.platform === 'win32'
+        ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(`[Console]::OutputEncoding=[Text.Encoding]::UTF8; ${command}`, 'utf16le').toString('base64')], { windowsHide: true, env: process.env })
+        : spawn('bash', ['-lc', command], { detached: true, env: process.env });
       this.children.add(c);
       let out = '';
       const add = (d) => { out += d; if (out.length > 200000) out = out.slice(-200000); };
       c.stdout.on('data', add); c.stderr.on('data', add);
-      const timer = setTimeout(() => { try { process.kill(-c.pid, 'SIGKILL'); } catch {} }, Math.min(600, timeoutS) * 1000);
+      const timer = setTimeout(() => {
+        if (process.platform === 'win32') execFile('taskkill.exe', ['/PID', String(c.pid), '/T', '/F'], () => {});
+        else try { process.kill(-c.pid, 'SIGKILL'); } catch {}
+      }, Math.min(600, timeoutS) * 1000);
       c.on('close', (code) => { clearTimeout(timer); this.children.delete(c); resolve({ code, out }); });
       c.on('error', (e) => { clearTimeout(timer); this.children.delete(c); resolve({ code: -1, out: e.message }); });
     });
@@ -213,9 +220,9 @@ class McpServer {
           entry.undo = { type: 'file', path: full, before };
           return textResult(`Wrote ${full} (${Buffer.byteLength(String(content))} bytes).`);
         } },
-      { name: 'run_command', write: true, description: 'Run a shell command on the PC (bash). Deleting, installing and restarting are confirmed on the TV first, unless the access level is Unlimited.', inputSchema: S({ command: { type: 'string' }, timeout_seconds: { type: 'number' } }, ['command']),
+      { name: 'run_command', write: true, description: `Run a shell command on the PC (${process.platform === 'win32' ? 'Windows PowerShell' : 'bash'}). Deleting, installing and restarting are confirmed on the TV first, unless the access level is Unlimited.`, inputSchema: S({ command: { type: 'string' }, timeout_seconds: { type: 'number' } }, ['command']),
         run: async ({ command, timeout_seconds = 60 }) => {
-          const risky = RISKY.test(command);
+          const risky = (process.platform === 'win32' ? RISKY_WIN : RISKY).test(command);
           if (!(await this.gate('AI wants to run a command', command, risky))) return textResult('Refused on the TV.', true);
           const r = await this.exec(command, timeout_seconds);
           return textResult(`exit ${r.code}\n${r.out}`, r.code !== 0);
@@ -260,6 +267,17 @@ class McpServer {
 async function screenshot(win) {
   // Whole screen: KDE's Spectacle in the background; otherwise the Wolf TV window.
   const tmp = path.join(os.tmpdir(), `wolf-shot-${Date.now()}.png`);
+  if (process.platform === 'win32') {
+    // Windows: the whole screen (games included) through Electron's screen capture.
+    try {
+      const { desktopCapturer, screen } = require('electron');
+      const size = screen.getPrimaryDisplay().size;
+      const src = (await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: size.width, height: size.height } }))[0];
+      if (src && !src.thumbnail.isEmpty()) return src.thumbnail.toPNG();
+    } catch {}
+    if (win && !win.isDestroyed()) return (await win.webContents.capturePage()).toPNG();
+    return null;
+  }
   const ok = await new Promise((r) => execFile('spectacle', ['-b', '-n', '-f', '-o', tmp], { timeout: 15000 }, (e) => r(!e && fs.existsSync(tmp))));
   if (ok) { const b = fs.readFileSync(tmp); fs.rm(tmp, () => {}); return b; }
   if (win && !win.isDestroyed()) return (await win.webContents.capturePage()).toPNG();

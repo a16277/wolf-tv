@@ -11,6 +11,8 @@ const path = require('path');
 const fs = require('fs');
 
 function socketPaths() {
+  // Windows: a named pipe (it can't be checked beforehand: connecting fails while Discord is closed).
+  if (process.platform === 'win32') return ['\\\\?\\pipe\\discord-ipc-0'];
   const base = process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid ? process.getuid() : 1000}`;
   const dirs = [base, path.join(base, 'app/com.discordapp.Discord'), path.join(base, 'app/dev.vencord.Vesktop'), path.join(base, 'snap.discord'), '/tmp'];
   const out = [];

@@ -1361,7 +1361,7 @@ export function buildSchema(router) {
               type: 'action',
               label: state.settings.avatarImage ? 'Change Picture…' : 'Choose Picture…',
               icon: 'image',
-              run: () => pickProfileImage(activeProfileId()),
+              run: () => (window.wolfAvatars ? window.wolfAvatars.open(activeProfileId()) : pickProfileImage(activeProfileId())), // (Wolf TV: gallery + phone)
             },
             state.settings.avatarImage
               ? {

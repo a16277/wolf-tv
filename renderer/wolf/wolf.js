@@ -15,6 +15,10 @@ import { applyBackground, openCustomize } from './customize.js';
 import { openApps } from './apps.js';
 import { openWolfStore, STORE_SVG } from './store.js';
 import { watchSwitcherButton } from './switcher.js';
+import { openAvatarPicker } from './avatars.js';
+
+// Settings › Profile and the welcome screen's "Choose Picture…" open Wolf TV's picture picker.
+window.wolfAvatars = { open: (id) => openAvatarPicker(id) };
 
 // Home's store tile opens Wolf Store (renderer/js/views/home.js and ui/tiles.js check for this).
 window.wolfStore = { open: () => openWolfStore(), svg: STORE_SVG, hero: null };

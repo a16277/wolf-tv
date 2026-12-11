@@ -1,0 +1,168 @@
+// Wolf TV on Windows 11: the system bits that main/wolf/*.js does with Linux tools
+// (nmcli, flatpak, /proc…) done with what every Windows 11 has: netsh, tasklist,
+// taskkill, PowerShell, the Start menu's shortcuts and Microsoft Edge.
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFile, spawn } = require('child_process');
+
+const IS_WIN = process.platform === 'win32';
+
+function run(cmd, args, timeout = 8000) {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { timeout, windowsHide: true, maxBuffer: 20e6 }, (err, stdout, stderr) =>
+      resolve({ ok: !err, code: err && err.code, out: String(stdout || ''), err: String(stderr || (err && err.message) || '') }));
+  });
+}
+
+/** PowerShell, without a window and without the profile. */
+function ps(script, timeout = 15000) {
+  // (-EncodedCommand: no quoting problems with quotes or new lines on the command line)
+  const enc = Buffer.from(`$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; ${script}`, 'utf16le').toString('base64');
+  return run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc], timeout);
+}
+async function psJson(script, timeout) {
+  const r = await ps(`${script} | ConvertTo-Json -Compress -Depth 4`, timeout);
+  try { const v = JSON.parse(r.out.trim() || 'null'); return v == null ? [] : Array.isArray(v) ? v : [v]; } catch { return []; }
+}
+
+/* ------------------------------------------------------------- network */
+async function network() {
+  const out = { wifi: { available: false, on: false, ssid: '', signal: 0 }, ethernet: false, online: false, ip: '', airplane: false, hostname: os.hostname() };
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const a of list || []) if (a.family === 'IPv4' && !a.internal && !out.ip) out.ip = a.address;
+  }
+  // Get-NetAdapter is the same in every Windows language (netsh's labels are translated).
+  const ads = await psJson("Get-NetAdapter -Physical | Select-Object Name, Status, MediaType, NdisPhysicalMedium", 10000);
+  const wifi = ads.filter((a) => a.NdisPhysicalMedium === 9 || /802\.11|wireless|wi-?fi/i.test(`${a.MediaType} ${a.Name}`));
+  const wired = ads.filter((a) => !wifi.includes(a));
+  out.ethernet = wired.some((a) => String(a.Status) === 'Up' || a.Status === 2);
+  if (wifi.length) {
+    out.wifi.available = true;
+    out.wifi.on = true;
+    if (wifi.some((a) => String(a.Status) === 'Up' || a.Status === 2)) {
+      const w = await run('netsh', ['wlan', 'show', 'interfaces']);
+      const ssid = /^\s*SSID\s*:\s*(.+)$/m.exec(w.out);
+      const sig = /:\s*(\d{1,3})\s*%/.exec(w.out);
+      out.wifi.ssid = ssid ? ssid[1].trim() : '';
+      out.wifi.signal = sig ? +sig[1] : 0;
+      out.online = true;
+    }
+    const radio = await radios();
+    const wifiRadio = radio.find((r) => r.Kind === 'WiFi');
+    if (wifiRadio) out.wifi.on = wifiRadio.State === 'On';
+    out.airplane = radio.length > 0 && radio.every((r) => r.State !== 'On');
+  }
+  if (out.ethernet) out.online = true;
+  if (!out.online) out.online = !!out.ip;
+  return out;
+}
+
+// Windows.Devices.Radios (the same switches as the Action Center): no admin needed.
+const RADIO_PS = `
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | ? { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' })[0]
+function Await($op, $t) { $task = $asTask.MakeGenericMethod($t).Invoke($null, @($op)); $task.Wait(-1) | Out-Null; $task.Result }
+[Windows.Devices.Radios.Radio,Windows.System.Devices,ContentType=WindowsRuntime] | Out-Null
+$list = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]])
+`;
+async function radios() {
+  return psJson(`${RADIO_PS}; $list | % { [pscustomobject]@{ Kind = [string]$_.Kind; State = [string]$_.State; Name = $_.Name } }`, 15000);
+}
+async function setRadio(kinds, on) {
+  const filter = kinds.map((k) => `[string]$_.Kind -eq '${k}'`).join(' -or ');
+  await ps(`${RADIO_PS}; $list | ? { ${filter} } | % { Await ($_.SetStateAsync('${on ? 'On' : 'Off'}')) ([Windows.Devices.Radios.RadioAccessStatus]) | Out-Null }`, 15000);
+  return true;
+}
+const setWifi = (on) => setRadio(['WiFi'], on);
+const setAirplane = (on) => setRadio(['WiFi', 'Bluetooth', 'MobileBroadband'], !on);
+
+/* --------------------------------------------------------------- power */
+function power(action) {
+  if (action === 'shutdown') execFile('shutdown.exe', ['/s', '/t', '0'], () => {});
+  else if (action === 'restart') execFile('shutdown.exe', ['/r', '/t', '0'], () => {});
+  // (Hibernation is turned off by install/windows/setup.ps1, so this is sleep.)
+  else if (action === 'sleep') execFile('rundll32.exe', ['powrprof.dll,SetSuspendState', '0,1,0'], () => {});
+  else return false;
+  return true;
+}
+
+/* ------------------------------------------------------------ processes */
+/** Image names of every process that's running (lower case). */
+async function processNames() {
+  const r = await run('tasklist.exe', ['/fo', 'csv', '/nh']);
+  const out = new Set();
+  for (const line of r.out.split('\n')) { const m = /^"([^"]+)"/.exec(line); if (m) out.add(m[1].toLowerCase()); }
+  return out;
+}
+function killImage(exe) { execFile('taskkill.exe', ['/IM', exe, '/T', '/F'], { windowsHide: true }, () => {}); }
+function killPid(pid) { execFile('taskkill.exe', ['/PID', String(pid | 0), '/T', '/F'], { windowsHide: true }, () => {}); }
+
+// Windows' own helpers and our own window: never shown as open apps.
+const NOT_APPS = /^(explorer|applicationframehost|textinputhost|shellexperiencehost|searchhost|startmenuexperiencehost|systemsettings|lockapp|widgets|gamebar|gamebarftserver|nvcontainer|ps5 game launcher|wolf tv|electron|syshelper|steamwebhelper|epicwebhelper|crashpad_handler)$/i;
+
+/** Apps with a window on the screen now: [{ pid, name, title, path }]. */
+async function windows() {
+  const list = await psJson("Get-Process | ? { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | Select-Object Id, ProcessName, MainWindowTitle, Path, @{n='Desc';e={$_.MainModule.FileVersionInfo.FileDescription}}", 15000);
+  return list.filter((p) => p && !NOT_APPS.test(p.ProcessName || '') && p.Id !== process.pid)
+    .map((p) => ({ pid: p.Id, exe: `${p.ProcessName}.exe`, name: (p.Desc || p.ProcessName || '').trim(), title: p.MainWindowTitle || '', path: p.Path || '' }));
+}
+
+/* ------------------------------------------------------ Start menu apps */
+const START_DIRS = [
+  path.join(process.env.ProgramData || 'C:\\ProgramData', 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+  path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+];
+const SKIP_LNK = /uninstall|remove|readme|help|manual|website|documentation|license|release notes|safe mode|debug|config|settings tool|administrative|accessibility|accessories|system tools|windows (powershell|tools)|command prompt|wolf tv|ps5 game launcher|steam support|crash/i;
+
+/** Every app shortcut in the Start menu: [{ name, lnk }], one per name. */
+function startMenuApps() {
+  const out = new Map();
+  const walk = (dir, depth) => {
+    let list = [];
+    try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of list) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) { if (depth < 2 && !SKIP_LNK.test(e.name)) walk(full, depth + 1); continue; }
+      if (!/\.(lnk|url)$/i.test(e.name)) continue;
+      const name = e.name.replace(/\.(lnk|url)$/i, '');
+      if (SKIP_LNK.test(name) || out.has(name.toLowerCase())) continue;
+      out.set(name.toLowerCase(), { name, lnk: full });
+    }
+  };
+  for (const d of START_DIRS) walk(d, 0);
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+/** The Start menu shortcut whose name matches. */
+function findShortcut(re) {
+  return startMenuApps().find((a) => re.test(a.name)) || null;
+}
+
+/* ---------------------------------------------------------------- Edge */
+function edgePath() {
+  const cands = [
+    path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+  ];
+  return cands.find((p) => fs.existsSync(p)) || null;
+}
+
+/** Open a site as a full-screen app window (Netflix, YouTube TV, Xbox Cloud…). */
+function openWebApp(url, { tvAgent = null } = {}) {
+  const edge = edgePath();
+  if (!edge) { require('electron').shell.openExternal(url); return true; }
+  const args = [`--app=${url}`, '--start-fullscreen', '--no-first-run', '--disable-features=msEdgeSidebarV2'];
+  if (tvAgent) args.push(`--user-agent=${tvAgent}`);
+  spawn(edge, args, { detached: true, stdio: 'ignore', windowsHide: false }).on('error', () => {}).unref();
+  return true;
+}
+
+/** Open anything (a .lnk, a URL like roblox:// or a file) the way Explorer would. */
+function openPath(target) {
+  const { shell } = require('electron');
+  if (/^[a-z][\w+.-]*:\/\//i.test(target) && !/^[a-z]:\\/i.test(target)) return shell.openExternal(target).then(() => true, () => false);
+  return shell.openPath(target).then((err) => !err);
+}
+
+module.exports = { IS_WIN, run, ps, psJson, network, setWifi, setAirplane, power, processNames, killImage, killPid, windows, startMenuApps, findShortcut, edgePath, openWebApp, openPath };

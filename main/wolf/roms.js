@@ -13,9 +13,27 @@ const path = require('path');
 const HOME = os.homedir();
 const DOLPHIN_ID = 'org.DolphinEmu.dolphin-emu';
 const PCSX2_ID = 'net.pcsx2.PCSX2';
-const DOLPHIN_CFG = path.join(HOME, '.var/app', DOLPHIN_ID, 'config/dolphin-emu');
-const PCSX2_CFG = path.join(HOME, '.var/app', PCSX2_ID, 'config/PCSX2/inis');
+const WIN = process.platform === 'win32';
+// Windows: install/windows/setup.ps1 puts Dolphin in %LOCALAPPDATA%\WolfTV\Dolphin in portable
+// mode (its settings in User\Config next to it); PCSX2 comes from winget and keeps its
+// settings in Documents\PCSX2.
+const LOCAL = process.env.LOCALAPPDATA || path.join(HOME, 'AppData', 'Local');
+const DOCS = path.join(HOME, 'Documents');
+const WIN_DOLPHIN_DIR = path.join(LOCAL, 'WolfTV', 'Dolphin');
+const DOLPHIN_CFG = WIN ? path.join(WIN_DOLPHIN_DIR, 'User', 'Config') : path.join(HOME, '.var/app', DOLPHIN_ID, 'config/dolphin-emu');
+const PCSX2_HOME = WIN ? path.join(DOCS, 'PCSX2') : path.join(HOME, '.var/app', PCSX2_ID, 'config/PCSX2');
+const PCSX2_CFG = path.join(PCSX2_HOME, 'inis');
 const FLATPAK = fs.existsSync('/usr/bin/flatpak') ? '/usr/bin/flatpak' : 'flatpak';
+
+function winDolphin() { return path.join(WIN_DOLPHIN_DIR, 'Dolphin.exe'); }
+function winPcsx2() {
+  const pf = [process.env.ProgramFiles || 'C:\\Program Files', LOCAL + '\\Programs'];
+  for (const base of pf) for (const exe of ['PCSX2\\pcsx2-qt.exe', 'PCSX2\\pcsx2-qtx64.exe', 'PCSX2\\pcsx2.exe']) {
+    const f = path.join(base, exe);
+    if (fs.existsSync(f)) return f;
+  }
+  return path.join(process.env.ProgramFiles || 'C:\\Program Files', 'PCSX2', 'pcsx2-qt.exe');
+}
 
 const DEFAULT_FOLDERS = [
   { dir: path.join(HOME, 'Games/Wii'), system: 'wii' },
@@ -107,10 +125,14 @@ function scanRoms(extraFolders = []) {
         installDir: null,
         exe: null,
         // Straight into the game, full screen, no emulator UI; the emulator quits when the game stops.
-        launch: ps2
+        launch: WIN
+          ? (ps2
+            ? { type: 'exe', target: winPcsx2(), args: `-batch -nogui -fullscreen -- "${file}"`, cwd: HOME }
+            : { type: 'exe', target: winDolphin(), args: `-b -e "${file}"`, cwd: WIN_DOLPHIN_DIR })
+          : ps2
           ? { type: 'exe', target: FLATPAK, args: `run ${PCSX2_ID} -batch -nogui -fullscreen -- "${file}"`, cwd: HOME }
           : { type: 'exe', target: FLATPAK, args: `run ${DOLPHIN_ID} -b -e "${file}"`, cwd: HOME },
-        flatpakId: ps2 ? PCSX2_ID : DOLPHIN_ID,
+        flatpakId: WIN ? undefined : ps2 ? PCSX2_ID : DOLPHIN_ID,
       });
     }
   }
@@ -159,6 +181,7 @@ const DSU_JOYCON_PORT = 26760;   // joycond-cemuhook (Joy-Cons / Pro Controller 
  * 'joycon' / 'pro' (motion from joycond-cemuhook), 'camera' (Wolf TV's camera), or null.
  */
 function configureDolphin(players = ['wiimote']) {
+  if (WIN) try { fs.mkdirSync(WIN_DOLPHIN_DIR, { recursive: true }); fs.writeFileSync(path.join(WIN_DOLPHIN_DIR, 'portable.txt'), ''); } catch {}
   patchIni(path.join(DOLPHIN_CFG, 'Dolphin.ini'), {
     Display: { Fullscreen: 'True', RenderToMain: 'False' },
     Interface: { ConfirmStop: 'False', UsePanicHandlers: 'False', ShowActiveTitle: 'False', OnScreenDisplayMessages: 'False' },
@@ -233,7 +256,7 @@ function configurePcsx2({ eyetoy = false } = {}) {
 
 /** BIOS check: PCSX2 can't start a game without the console's BIOS (dumped from your own PS2). */
 function pcsx2BiosReady() {
-  const dir = path.join(HOME, '.var/app', PCSX2_ID, 'config/PCSX2/bios');
+  const dir = path.join(PCSX2_HOME, 'bios');
   try { return fs.readdirSync(dir).some((f) => /\.(bin|rom0|rom)$/i.test(f)); } catch { return false; }
 }
 
@@ -245,4 +268,4 @@ function discArt(id) {
   return { grid: url('cover'), capsule: url('cover'), hero: [], banner: [], logo: [] };
 }
 
-module.exports = { discArt, scanRoms, configureDolphin, configurePcsx2, pcsx2BiosReady, DSU_CAMERA_PORT, DEFAULT_FOLDERS, readIni, patchIni };
+module.exports = { winDolphin, winPcsx2, PCSX2_HOME, discArt, scanRoms, configureDolphin, configurePcsx2, pcsx2BiosReady, DSU_CAMERA_PORT, DEFAULT_FOLDERS, readIni, patchIni };

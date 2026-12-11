@@ -11,6 +11,10 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
 const RENDERER = path.join(ROOT, 'renderer');
 const PORT = Number(process.env.PORT) || 5178;
+// The phone (same Wi-Fi) can send profile pictures: only /p/<token>/... answers to other devices.
+const TOKEN = require('crypto').randomBytes(9).toString('base64url');
+const { isLocal, lanIp, AVATAR_PAGE, saveAvatar } = require('../../main/wolf/phone.js');
+const phoneUrl = () => `http://${lanIp()}:${PORT}/p/${TOKEN}/avatar`;
 // The same avatars folder the TV uses (Customize › Profile picture).
 const AVATARS = path.join(require('os').homedir(), 'Pictures', 'Wolf TV Avatars');
 const AV_IMG = /\.(png|jpe?g|webp|gif|svg)$/i;
@@ -47,17 +51,43 @@ function page() {
 http
   .createServer((req, res) => {
     const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    const remote = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+    const fromHere = remote === '127.0.0.1' || remote === '::1';
+    if (url === `/p/${TOKEN}/avatar`) {
+      if (!isLocal(remote)) { res.writeHead(403); return res.end(); }
+      if (req.method === 'POST') return saveAvatar(req, res, AVATARS, (f) => console.log('Picture from the phone:', f.file));
+      res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' });
+      return res.end(AVATAR_PAGE);
+    }
+    if (!fromHere) { res.writeHead(404); return res.end('Scan the QR code on the TV.'); }
+    if (url === '/__phone') {
+      const u = phoneUrl();
+      return require('qrcode').toString(u, { type: 'svg', margin: 1 }).then((qr) => {
+        res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ avatar: u, avatarQr: qr }));
+      });
+    }
     let file;
     if (url === '/' || url === '/index.html') {
       res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' });
       return res.end(page());
+    }
+    if (url === '/__flathub/collection') {
+      const sp = new URL(req.url, 'http://x').searchParams;
+      const name = sp.get('name') || '';
+      if (!/^(popular|trending|recently-updated|recently-added|category\/[A-Za-z]+)$/.test(name)) { res.writeHead(400); return res.end(); }
+      return fetch(`https://flathub.org/api/v2/collection/${name}?page=${Number(sp.get('page')) || 1}&per_page=30`)
+        .then((r) => r.json())
+        .then((d) => ({ total: d.totalHits || 0, hits: (d.hits || []).map((x) => ({ id: x.app_id, name: x.name, summary: x.summary || '', icon: x.icon || null, developer: x.developer_name || '', main: [].concat(x.main_categories || []), sub: [].concat(x.sub_categories || []) })) }))
+        .catch(() => ({ total: 0, hits: [] }))
+        .then((out) => { res.writeHead(200, { 'Content-Type': MIME['.json'] }); res.end(JSON.stringify(out)); });
     }
     if (url === '/__flathub/search') {
       // Flathub's search only takes POST from servers, so the preview asks it from here.
       const q = new URL(req.url, 'http://x').searchParams.get('q') || '';
       return fetch('https://flathub.org/api/v2/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: q }) })
         .then((r) => r.json())
-        .then((d) => (d.hits || []).filter((x) => x.type === 'desktop-application' || !x.type).slice(0, 30).map((x) => ({ id: x.app_id, name: x.name, summary: x.summary || '', icon: x.icon || null, developer: x.developer_name || '' })))
+        .then((d) => (d.hits || []).filter((x) => x.type === 'desktop-application' || !x.type).slice(0, 30).map((x) => ({ id: x.app_id, name: x.name, summary: x.summary || '', icon: x.icon || null, developer: x.developer_name || '', main: [].concat(x.main_categories || []), sub: [].concat(x.sub_categories || []) })))
         .catch(() => [])
         .then((list) => { res.writeHead(200, { 'Content-Type': MIME['.json'] }); res.end(JSON.stringify(list)); });
     }
@@ -87,4 +117,4 @@ http
       res.end(data);
     });
   })
-  .listen(PORT, '127.0.0.1', () => console.log(`Wolf TV UI preview: http://localhost:${PORT}`));
+  .listen(PORT, '0.0.0.0', () => console.log(`Wolf TV UI preview: http://localhost:${PORT}\nPhone (profile pictures): ${phoneUrl()}`));

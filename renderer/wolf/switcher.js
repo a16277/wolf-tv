@@ -32,7 +32,7 @@ export async function openSwitcher() {
     const all = [...row.querySelectorAll('.sw-card')];
     all.forEach((c, i) => setTimeout(() => c.classList.add('gone'), i * 60));
     await Promise.all(list.map(closeOne));
-    notify('Closed everything');
+    notify('Closed everything', '', { icon: 'close' });
     setTimeout(() => scr.close(), 380 + all.length * 60);
   } }, h('span', { html: icon('close') }), 'Close all');
 

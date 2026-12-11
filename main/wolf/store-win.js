@@ -1,0 +1,254 @@
+// Wolf Store on Windows 11: the same shelves as on Linux, installed with winget (the
+// package manager that comes with Windows). The store keeps the Flathub ids as its own
+// ids (the pictures and texts still come from Flathub and the App Store); this table
+// says what each one is on Windows. Apps that have no Windows version aren't shown.
+// Sites (Netflix, YouTube TV, Xbox Cloud…) open full screen in Microsoft Edge.
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+const win = require('./win');
+
+//   winget   the winget package id
+//   lnk      its Start menu shortcut (to open it)
+//   exe      its process (open apps / play time)
+//   web      on Windows it's a site instead
+const WIN = {
+  'org.vinegarhq.Sober': { winget: 'Roblox.Roblox', lnk: /^Roblox Player$/i, exe: 'RobloxPlayerBeta.exe' },
+  'com.mojang.Minecraft': { winget: 'Mojang.MinecraftLauncher', lnk: /^Minecraft( Launcher)?$/i, exe: 'Minecraft.exe' },
+  'web:fortnite': { fortnite: true, winget: 'EpicGames.EpicGamesLauncher' },
+  'web:xcloud': {},
+  'sh.ppy.osu': { winget: 'ppy.osu', lnk: /^osu!?(lazer)?$/i, exe: 'osu!.exe' },
+  'net.supertuxkart.SuperTuxKart': { winget: 'SuperTuxKart.SuperTuxKart', lnk: /supertuxkart/i, exe: 'supertuxkart.exe' },
+  'org.luanti.luanti': { winget: 'LuantiTeam.Luanti', lnk: /^(luanti|minetest)$/i, exe: 'luanti.exe' },
+  'org.xonotic.Xonotic': { winget: 'Xonotic.Xonotic', lnk: /^xonotic$/i, exe: 'xonotic.exe' },
+  'com.play0ad.zeroad': { winget: 'WildfireGames.0AD', lnk: /^0 ?a\.?d\.?$/i, exe: 'pyrogenesis.exe' },
+  'org.openttd.OpenTTD': { winget: 'OpenTTD.OpenTTD', lnk: /^openttd$/i, exe: 'openttd.exe' },
+  'org.hedgewars.Hedgewars': { winget: 'Hedgewars.Hedgewars', lnk: /^hedgewars$/i, exe: 'hedgewars.exe' },
+  'org.supertuxproject.SuperTux': { winget: 'SuperTux.SuperTux', lnk: /^supertux( 2)?$/i, exe: 'supertux2.exe' },
+  'net.veloren.airshipper': { winget: 'Veloren.Airshipper', lnk: /airshipper|veloren/i, exe: 'airshipper.exe' },
+  'com.heroicgameslauncher.hgl': { winget: 'HeroicGamesLauncher.HeroicGamesLauncher', lnk: /^heroic/i, exe: 'Heroic.exe' },
+  'com.spotify.Client': { winget: 'Spotify.Spotify', lnk: /^spotify$/i, exe: 'Spotify.exe' },
+  'com.discordapp.Discord': { winget: 'Discord.Discord', lnk: /^discord$/i, exe: 'Discord.exe' },
+  'com.rtosta.zapzap': { web: 'https://web.whatsapp.com' },
+  'org.telegram.desktop': { winget: 'Telegram.TelegramDesktop', lnk: /^telegram/i, exe: 'Telegram.exe' },
+  'org.signal.Signal': { winget: 'OpenWhisperSystems.Signal', lnk: /^signal$/i, exe: 'Signal.exe' },
+  'com.valvesoftware.Steam': { winget: 'Valve.Steam', lnk: /^steam$/i, exe: 'steam.exe' },
+  // Every other "web:" entry is a site and works as it is.
+};
+const supported = (id) => !!WIN[id] || String(id).startsWith('web:');
+const FORTNITE = 'fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite';
+const TV_AGENT = 'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) Version/6.5 TV Safari/537.36';
+
+/* ------------------------------------------------------- our own records */
+// What was installed from the store (name, tab, icon), so it shows on Home and in the library.
+const DIR = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'WolfTV');
+const FILE = path.join(DIR, 'store-apps.json');
+const ICONS = path.join(DIR, 'icons');
+function readApps() { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return {}; } }
+function writeApps(a) { fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(FILE, JSON.stringify(a, null, 2)); }
+async function remember(id, entry) {
+  const apps = readApps();
+  const name = String((entry && entry.name) || id);
+  let icon = (apps[id] && apps[id].icon) || '';
+  if (entry && /^https:\/\//.test(entry.icon || '')) {
+    try {
+      const r = await fetch(entry.icon);
+      if (r.ok) {
+        fs.mkdirSync(ICONS, { recursive: true });
+        icon = path.join(ICONS, `${String(id).replace(/[^\w.-]/g, '_')}.${/png/.test(r.headers.get('content-type') || '') ? 'png' : 'jpg'}`);
+        fs.writeFileSync(icon, Buffer.from(await r.arrayBuffer()));
+      }
+    } catch {}
+  }
+  apps[id] = { name, tab: (entry && entry.tab) || (apps[id] && apps[id].tab) || 'apps', icon, url: (entry && entry.url) || (apps[id] && apps[id].url) || null, tvAgent: !!(entry && entry.tvAgent) };
+  writeApps(apps);
+}
+function forget(id) { const apps = readApps(); delete apps[id]; writeApps(apps); }
+
+/* -------------------------------------------------------------- winget */
+function winget(args, onData, timeout = 30 * 60 * 1000) {
+  return new Promise((resolve) => {
+    let p;
+    try { p = spawn('winget', args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { resolve({ code: -1, out: e.message }); return; }
+    let out = '';
+    const t = setTimeout(() => { try { p.kill(); } catch {} }, timeout);
+    const read = (b) => { const s = String(b); out += s; if (onData) onData(s); };
+    p.stdout.on('data', read);
+    p.stderr.on('data', read);
+    p.on('error', (e) => { clearTimeout(t); resolve({ code: -1, out: e.message }); });
+    p.on('close', (code) => { clearTimeout(t); resolve({ code, out }); });
+  });
+}
+const AGREE = ['--accept-source-agreements', '--disable-interactivity'];
+
+// winget export lists every installed app winget knows, as JSON (its tables cut long ids short).
+let cache = { at: 0, ids: new Set() };
+async function wingetInstalled(fresh = false) {
+  if (!fresh && Date.now() - cache.at < 60000) return cache.ids;
+  const file = path.join(os.tmpdir(), `wolf-winget-${process.pid}.json`);
+  await winget(['export', '-o', file, '--include-versions', ...AGREE], null, 120000);
+  const ids = new Set();
+  try {
+    const j = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+    for (const src of j.Sources || []) for (const p of src.Packages || []) ids.add(String(p.PackageIdentifier).toLowerCase());
+  } catch {}
+  try { fs.rmSync(file, { force: true }); } catch {}
+  cache = { at: Date.now(), ids };
+  return ids;
+}
+
+function fortniteInstalled() {
+  const dir = path.join(process.env.ProgramData || 'C:\\ProgramData', 'Epic', 'EpicGamesLauncher', 'Data', 'Manifests');
+  try {
+    return fs.readdirSync(dir).filter((f) => f.endsWith('.item')).some((f) => /"DisplayName"\s*:\s*"Fortnite"/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
+  } catch { return false; }
+}
+
+/** Ids (the store's) of what's installed. */
+async function installed() {
+  const have = await wingetInstalled();
+  const apps = readApps();
+  const out = [];
+  for (const [id, w] of Object.entries(WIN)) {
+    if (w.fortnite) { if (fortniteInstalled()) out.push(id); continue; }
+    if (w.web) { if (apps[id]) out.push(id); continue; }
+    if (w.winget && (have.has(w.winget.toLowerCase()) || (w.lnk && win.findShortcut(w.lnk)))) out.push(id);
+  }
+  for (const id of Object.keys(apps)) if (id.startsWith('web:') && !WIN[id] && !out.includes(id)) out.push(id);
+  if (apps['web:xcloud'] && !out.includes('web:xcloud')) out.push('web:xcloud');
+  lastInstalled = out;
+  return out;
+}
+let lastInstalled = [];
+const installedSync = () => lastInstalled;
+
+/** Ids with an update waiting. */
+async function updates() {
+  const r = await winget(['upgrade', '--include-unknown', ...AGREE], null, 120000);
+  const lines = r.out.split(/\r?\n/);
+  const out = [];
+  for (const [id, w] of Object.entries(WIN)) {
+    if (!w.winget || w.fortnite) continue;
+    const key = w.winget.slice(0, 18).toLowerCase();
+    if (lines.some((l) => l.toLowerCase().includes(key))) out.push(id);
+  }
+  return out;
+}
+
+const jobs = new Map();
+
+/** Install / update / remove one app, with progress (onProgress({ id, kind, pct, done, error })). */
+function job(kind, id, onProgress, entry) {
+  const w = WIN[id];
+  if (w && w.web) return Promise.resolve(kind === 'uninstall' ? removeWeb(id, onProgress) : kind === 'install' ? installWeb({ ...(entry || {}), id }, onProgress) : false);
+  if (!w || !w.winget || jobs.has(id)) return Promise.resolve(false);
+  jobs.set(id, { kind, pct: 0 });
+  const tell = (p) => { const j = jobs.get(id); if (j && typeof p.pct === 'number') j.pct = p.pct; onProgress({ id, kind, ...p }); };
+  return (async () => {
+    tell({ pct: 1 });
+    let last = 0;
+    const read = (text) => {
+      const pcts = [...text.matchAll(/(\d{1,3})\s?%/g)];
+      const mb = [...text.matchAll(/([\d.]+)\s*(KB|MB|GB)\s*\/\s*([\d.]+)\s*(KB|MB|GB)/g)];
+      let pct = null;
+      if (pcts.length) pct = +pcts[pcts.length - 1][1];
+      else if (mb.length) {
+        const m = mb[mb.length - 1], u = { KB: 1, MB: 1024, GB: 1048576 };
+        pct = Math.round((100 * +m[1] * u[m[2]]) / Math.max(1, +m[3] * u[m[4]]));
+      }
+      if (pct != null) { pct = Math.max(1, Math.min(95, Math.round(pct * 0.9))); if (pct !== last) { last = pct; tell({ pct }); } }
+      if (/Successfully verified|Hash verificado|Starting package install|A iniciar a instala/i.test(text) && last < 92) { last = 92; tell({ pct: 92 }); }
+    };
+    const common = ['--id', w.winget, '-e', '--silent', ...AGREE];
+    const args = kind === 'install' ? ['install', ...common, '--accept-package-agreements', '--source', 'winget']
+      : kind === 'update' ? ['upgrade', ...common, '--accept-package-agreements', '--include-unknown']
+        : ['uninstall', ...common];
+    const r = await winget(args, read);
+    jobs.delete(id);
+    cache.at = 0;
+    // 0 = done; -1978335189 = already installed / nothing to update: fine too.
+    const ok = r.code === 0 || r.code === -1978335189 || r.code === 0x8A15002B;
+    if (!ok) {
+      const msg = (r.out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^[-\\|/█▒\s]+$/.test(l)).pop() || `winget ended with ${r.code}`).slice(0, 200);
+      tell({ done: true, error: msg });
+      return false;
+    }
+    if (kind === 'install') {
+      await remember(id, entry);
+      if (w.fortnite) win.openPath(`com.epicgames.launcher://apps/${FORTNITE}?action=install`);   // Epic asks to sign in, then installs Fortnite
+    }
+    if (kind === 'uninstall') forget(id);
+    tell({ pct: 100, done: true });
+    return true;
+  })();
+}
+
+/* ------------------------------------------------------------ web apps */
+async function installWeb(entry, onProgress) {
+  const id = String(entry.id);
+  if (id === 'web:fortnite') return job('install', id, onProgress, entry);   // Windows: the real game, through Epic
+  const w = WIN[id] || {};
+  const url = w.web || entry.url;
+  if (!/^https:\/\//.test(String(url))) return false;
+  onProgress({ id, kind: 'install', pct: 30 });
+  await remember(id, { ...entry, url });
+  onProgress({ id, kind: 'install', pct: 100, done: true });
+  return true;
+}
+function removeWeb(id, onProgress) {
+  // Fortnite is removed in the Epic Games Launcher (removing the launcher would take every Epic game with it).
+  if (id === 'web:fortnite') { win.openPath('com.epicgames.launcher://library'); onProgress({ id, kind: 'uninstall', done: true, error: 'Remove Fortnite in the Epic Games Launcher (it just opened).' }); return false; }
+  forget(id);
+  onProgress({ id, kind: 'uninstall', pct: 100, done: true });
+  return true;
+}
+
+/** Open an installed app. */
+async function launch(id) {
+  const w = WIN[id] || {};
+  const apps = readApps();
+  if (w.fortnite) return win.openPath(`com.epicgames.launcher://apps/${FORTNITE}?action=launch&silent=true`);
+  const url = w.web || (apps[id] && apps[id].url);
+  if (url) return win.openWebApp(url, { tvAgent: apps[id] && apps[id].tvAgent ? TV_AGENT : null });
+  const lnk = w.lnk && win.findShortcut(w.lnk);
+  if (lnk) return win.openPath(lnk.lnk);
+  return false;
+}
+
+/** For the library (Home / Game Library / Media): what was installed from the store. */
+async function libraryEntries() {
+  const have = new Set(await installed().catch(() => []));
+  const apps = readApps();
+  const out = [];
+  for (const [id, a] of Object.entries(apps)) {
+    if (!have.has(id) || id === 'web:fortnite') continue;   // (Fortnite comes in with the Epic games)
+    const w = WIN[id] || {};
+    const url = w.web || a.url;
+    let launch = null;
+    if (url) {
+      const edge = win.edgePath();
+      launch = edge
+        ? { type: 'exe', target: edge, args: `--app=${url} --start-fullscreen --no-first-run${a.tvAgent ? ` "--user-agent=${TV_AGENT}"` : ''}` }
+        : { type: 'uri', target: url };
+    } else {
+      const lnk = w.lnk && win.findShortcut(w.lnk);
+      if (!lnk) continue;
+      launch = { type: 'shell', target: lnk.lnk };
+    }
+    out.push({
+      id: `wolfstore-${id.replace(/[^\w.-]/g, '_')}`,
+      name: a.name,
+      source: 'linux',   // (the library's rule for Wolf TV entries: kept while the scan still finds them)
+      category: a.tab === 'games' ? 'game' : a.tab === 'watch' ? 'media' : 'app',
+      icon: a.icon && fs.existsSync(a.icon) ? a.icon : null,
+      installDir: null,
+      exe: w.exe || null,
+      launch,
+    });
+  }
+  return out.filter((g) => g.category !== 'app');
+}
+
+module.exports = { WIN, supported, installed, installedSync, updates, job, installWeb, removeWeb, launch, libraryEntries, jobs };

@@ -39,6 +39,11 @@
     metaStatus: 'done',
   }));
 
+  // What the game's Options menu changed (favourite, hidden from Home, name, Media…), kept here.
+  const patches = JSON.parse(localStorage.getItem('wolfPreviewPatches') || '{}');
+  const removed = new Set(JSON.parse(localStorage.getItem('wolfPreviewRemoved') || '[]'));
+  for (const g of games) Object.assign(g, patches[g.id] || {});
+  const savePatch = (id, p) => { patches[id] = { ...(patches[id] || {}), ...p }; localStorage.setItem('wolfPreviewPatches', JSON.stringify(patches)); };
   const stored = JSON.parse(localStorage.getItem('wolfPreviewSettings') || 'null');
   const settings = Object.assign({}, window.__PREVIEW_DEFAULTS__ || {}, { setupDone: true, language: 'en', fullscreen: false }, stored || {});
   const save = () => localStorage.setItem('wolfPreviewSettings', JSON.stringify(settings));
@@ -51,7 +56,7 @@
     getState: () => ({
       window: { fullscreen: false, focused: true },
       settings,
-      games,
+      games: allGames(),
       running: [],
       info: { version: '2.0.0 (preview)', electron: '-', chrome: navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1] || '-', node: '-', platform: 'preview', dataDir: '', sgdb: false, steam: { found: true }, epic: false, xbox: false, ubisoft: false, excluded: 0 },
     }),
@@ -60,6 +65,24 @@
     scan: () => games,
     refreshAll: () => games,
     gamesRunning: () => [],
+    updateGame: (id, patch = {}) => {
+      const allowed = ['name', 'favorite', 'hidden', 'category', 'lastPlayed', 'launchCount', 'playtime', 'pauseMode', 'launchMode', 'controllerMode', 'padEmulation'];
+      const p = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
+      const g = allGames().find((x) => x.id === id);
+      if (!g) return null;
+      Object.assign(g, p);
+      if (g.id.startsWith('lin-')) { const lib = libExtra().map((x) => (x.id === id ? { ...x, ...p } : x)); localStorage.setItem('wolfPreviewLibrary', JSON.stringify(lib)); }
+      else savePatch(id, p);
+      emit('library:changed', allGames());
+      return g;
+    },
+    removeGame: (id) => {
+      removed.add(id); localStorage.setItem('wolfPreviewRemoved', JSON.stringify([...removed]));
+      localStorage.setItem('wolfPreviewLibrary', JSON.stringify(libExtra().filter((x) => x.id !== id)));
+      emit('library:changed', allGames());
+      return true;
+    },
+    restoreExcluded: () => { removed.clear(); localStorage.removeItem('wolfPreviewRemoved'); emit('library:changed', allGames()); return true; },
     launch: (id) => { console.log('[preview] launch', id); return { ok: false, error: 'Preview: games do not start here.' }; },
     sysAvailable: () => true,
     getVolume: () => ({ volume: sys.volume, muted: sys.muted }),
@@ -154,7 +177,12 @@
       if (!r.ok) return null;
       const d = await r.json();
       const shots = (d.screenshots || []).map((x) => { const z = (x.sizes || []).filter((y) => y.src).sort((a, b) => Math.abs(a.width - 1248) - Math.abs(b.width - 1248)); return z[0] && z[0].src; }).filter(Boolean).slice(0, 6);
-      return { id, name: d.name || id, summary: d.summary || '', description: String(d.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), icon: d.icon || null, developer: d.developer_name || '', screenshots: shots };
+      return {
+        id, name: d.name || id, summary: d.summary || '', icon: d.icon || null, developer: d.developer_name || '', screenshots: shots,
+        description: String(d.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+        blocks: [...String(d.description || '').matchAll(/<(p|li)>([\s\S]*?)<\/\1>/g)].map((m) => ({ [m[1]]: m[2].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() })).filter((b) => b.p || b.li),
+        version: (d.releases && d.releases[0] && d.releases[0].version) || '', updated: (d.releases && d.releases[0] && Number(d.releases[0].timestamp) * 1000) || 0, categories: d.categories || [],
+      };
     },
     'wolf:store:search': async (q) => {
       const r = await fetch(`/__flathub/search?q=${encodeURIComponent(q)}`);
@@ -162,7 +190,27 @@
     },
     'wolf:store:installed': () => storeInstalled(),
     'wolf:store:jobs': () => [],
-    'wolf:store:install': (id) => fakeJob('install', id),
+    'wolf:store:appstore': async (id) => {
+      const r = await fetch(`https://itunes.apple.com/lookup?id=${encodeURIComponent(id)}&country=us&entity=software`);
+      const x = r.ok ? (await r.json()).results[0] : null;
+      if (!x) return null;
+      const list = x.appletvScreenshotUrls && x.appletvScreenshotUrls.length ? x.appletvScreenshotUrls : x.ipadScreenshotUrls && x.ipadScreenshotUrls.length ? x.ipadScreenshotUrls : x.screenshotUrls || [];
+      return {
+        screenshots: list.map((u) => u.replace(/\/\d+x\d+bb\.(png|jpg|jpeg)$/i, '/1600x0w.jpg')),
+        shotSizes: list.map((u) => { const m = /\/(\d+)x(\d+)bb\./.exec(u); return m ? [+m[1], +m[2]] : [16, 9]; }),
+        description: x.description || '', notes: x.releaseNotes || '', version: x.version || '', updated: Date.parse(x.currentVersionReleaseDate || '') || 0,
+        rating: x.averageUserRating || 0, ratings: x.userRatingCount || 0, developer: x.sellerName || x.artistName || '', age: x.contentAdvisoryRating || '', genre: x.primaryGenreName || '',
+      };
+    },
+    'wolf:store:autoUpdate': (on) => { if (typeof on === 'boolean') localStorage.setItem('wolfPreviewAuto', on ? '1' : '0'); return localStorage.getItem('wolfPreviewAuto') !== '0'; },
+    'wolf:store:collection': async (name, page = 1) => {
+      const r = await fetch(`/__flathub/collection?name=${encodeURIComponent(name)}&page=${page}`);
+      return r.ok ? r.json() : { total: 0, hits: [] };
+    },
+    // Pretend Discord and Spotify have updates waiting, so Library shows how updating looks.
+    'wolf:store:updates': () => JSON.parse(localStorage.getItem('wolfPreviewUpdates') || '["com.discordapp.Discord","com.spotify.Client"]').filter((x) => storeInstalled().includes(x)),
+    'wolf:store:update': (id) => fakeJob('update', id),
+    'wolf:store:install': (id, entry) => fakeJob('install', id, entry),
     'wolf:store:uninstall': (id) => fakeJob('uninstall', id),
     'wolf:store:launch': (id) => { console.log('[preview] would open', id); return true; },
     // Open apps: pretend Roblox, Discord and Spotify are running.
@@ -176,11 +224,17 @@
     },
     'wolf:running:close': (id) => { const ids = JSON.parse(localStorage.getItem('wolfPreviewRunning') || '["org.vinegarhq.Sober","com.discordapp.Discord","com.spotify.Client"]').filter((x) => x !== id); localStorage.setItem('wolfPreviewRunning', JSON.stringify(ids)); return true; },
     'wolf:running:focus': (id) => { console.log('[preview] would bring to front', id); return true; },
+    'wolf:phone:urls': () => fetch('/__phone').then((r) => r.json()).catch(() => null),
     'wolf:logs': () => ['[preview] no logs here'],
   };
   const wolfListeners = [];
-  const storeInstalled = () => JSON.parse(localStorage.getItem('wolfPreviewInstalled') || '["com.discordapp.Discord"]');
-  const fakeJob = (kind, id) => new Promise((resolve) => {
+  function allGames() { return [...games, ...libExtra()].filter((g) => !removed.has(g.id)); }
+  const storeInstalled = () => JSON.parse(localStorage.getItem('wolfPreviewInstalled') || '["com.discordapp.Discord","com.spotify.Client"]');
+  // What the store installs joins the library (games in Your Collection, watch/listen apps in Media).
+  const libExtra = () => JSON.parse(localStorage.getItem('wolfPreviewLibrary') || '[]');
+  const art = window.__previewArt = Object.fromEntries(libExtra().map((g) => [g.id, g._art]));
+  const libChanged = () => emit('library:changed', allGames());
+  const fakeJob = (kind, id, entry) => new Promise((resolve) => {
     let pct = 0;
     const send = (p) => wolfListeners.forEach((cb) => cb({ type: 'store-progress', id, kind, ...p }));
     const t = setInterval(() => {
@@ -188,8 +242,18 @@
       if (pct < 100) return send({ pct });
       clearInterval(t);
       const list = new Set(storeInstalled());
-      if (kind === 'install') list.add(id); else list.delete(id);
+      if (kind === 'install') list.add(id); else if (kind === 'uninstall') list.delete(id);
       localStorage.setItem('wolfPreviewInstalled', JSON.stringify([...list]));
+      if (kind === 'update') localStorage.setItem('wolfPreviewUpdates', JSON.stringify(JSON.parse(localStorage.getItem('wolfPreviewUpdates') || '["com.discordapp.Discord","com.spotify.Client"]').filter((x) => x !== id)));
+      const gid = `lin-${id.replace(/[^\w-]/g, '_')}`;
+      let lib = libExtra().filter((g) => g.id !== gid);
+      if (kind === 'install' && entry && (entry.tab === 'games' || entry.tab === 'watch' || /Spotify|VLC|Kodi|Stremio|Plex|Jellyfin/i.test(entry.name || ''))) {
+        const _art = { icon: entry.icon, capsule: entry.icon, hero: entry.art || entry.icon };
+        art[gid] = _art;
+        lib.push({ id: gid, name: entry.name, source: 'linux', category: entry.tab === 'games' ? 'game' : 'media', addedAt: Date.now(), lastPlayed: Date.now(), playtime: 0, launchCount: 0, favorite: false, hidden: false, installed: true, art: { hero: 'hero', capsule: 'capsule', icon: 'icon' }, artVersion: 1, meta: {}, screenshots: [], metaStatus: 'done', _art });
+      }
+      localStorage.setItem('wolfPreviewLibrary', JSON.stringify(lib));
+      libChanged();
       send({ pct: 100, done: true });
       resolve(true);
     }, 450);

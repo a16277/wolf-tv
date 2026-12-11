@@ -39,7 +39,9 @@ for (const level of ['log', 'warn', 'error']) {
 process.on('uncaughtException', (e) => log('error', 'main', e && e.stack));
 
 /* ------------------------------------------------------------- network */
+const win = process.platform === 'win32' ? require('./win') : null;
 async function network() {
+  if (win) return win.network();
   const out = { wifi: { available: false, on: false, ssid: '', signal: 0 }, ethernet: false, online: false, ip: '', airplane: false, hostname: os.hostname() };
   for (const list of Object.values(os.networkInterfaces())) {
     for (const a of list || []) if (a.family === 'IPv4' && !a.internal && !out.ip) out.ip = a.address;
@@ -63,8 +65,11 @@ async function network() {
   } catch {}
   return out;
 }
-async function setWifi(on) { await run('nmcli', ['radio', 'wifi', on ? 'on' : 'off']); return true; }
+async function setWifi(on) {
+  if (win) return win.setWifi(on);
+  await run('nmcli', ['radio', 'wifi', on ? 'on' : 'off']); return true; }
 async function setAirplane(on) {
+  if (win) return win.setAirplane(on);
   await run('nmcli', ['radio', 'all', on ? 'off' : 'on']);
   await run('rfkill', [on ? 'block' : 'unblock', 'bluetooth']);
   return true;
@@ -75,6 +80,7 @@ async function setAirplane(on) {
 // ps-controller-battery-* (DualSense / DualShock 4), nintendo_switch_controller_battery_*,
 // xpadneo / hid-*-battery (Xbox over Bluetooth), wiimote_battery_*.
 function batteries() {
+  if (win) return [];   // (on Windows the launcher shows the DualSense's battery itself)
   const dir = '/sys/class/power_supply';
   const out = [];
   let names = [];
@@ -117,6 +123,7 @@ function stats() {
 
 /* ------------------------------------------------------------- power */
 function power(action) {
+  if (win) return win.power(action);
   const map = { sleep: ['suspend'], restart: ['reboot'], shutdown: ['poweroff'] };
   if (!map[action]) return false;
   execFile('systemctl', map[action], () => {});
@@ -125,6 +132,11 @@ function power(action) {
 
 /** Is someone in a call or watching something? (Then standby waits.) */
 async function busyAudio() {
+  if (win) {
+    // Windows notes which apps are using the microphone now (LastUsedTimeStop = 0): a call.
+    const r = await win.ps("Get-ChildItem 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone' -Recurse -ErrorAction SilentlyContinue | ? { $_.GetValue('LastUsedTimeStop') -eq 0 -and $_.GetValue('LastUsedTimeStart') -gt 0 -and $_.PSChildName -notmatch 'wolf|launcher' } | Measure-Object | % Count");
+    return (parseInt(r.out, 10) || 0) > 0;
+  }
   const r = await run('pactl', ['-f', 'json', 'list', 'source-outputs']);
   try {
     const list = JSON.parse(r.out);

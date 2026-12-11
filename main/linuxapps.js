@@ -79,7 +79,9 @@ function scanLinuxApps(settings = {}) {
       try { d = parseDesktop(fs.readFileSync(path.join(dir, file), 'utf8')); } catch { continue; }
       if (d.Type !== 'Application' || d.NoDisplay === 'true' || d.Hidden === 'true') continue;
       const cats = (d.Categories || '').split(';');
-      if (!cats.includes('Game') || cats.includes('Emulator')) continue;
+      // Games, and (Wolf TV) watch-and-listen apps, which go to the library's Media tab.
+      const media = !cats.includes('Game') && cats.some((c) => /^(AudioVideo|Video|Audio|Player|TV|Music)$/.test(c));
+      if ((!cats.includes('Game') && !media) || cats.includes('Emulator')) continue;
       const ex = execLine(d.Exec);
       if (!ex || !fs.existsSync(ex.target)) continue;
       seen.add(id);
@@ -87,6 +89,7 @@ function scanLinuxApps(settings = {}) {
         id: hashId('linux', id),
         name: tidyName(d.Name || id),
         source: 'linux',
+        category: media ? 'media' : 'game',
         desktopId: id,
         icon: iconPath(d.Icon),
         installDir: null,

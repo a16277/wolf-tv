@@ -93,7 +93,32 @@ colour, "I can't see you", GPU→CPU fallback) · `camtest.js` · `devmode.js` (
   avatars from Google: not fetched or committed (the repo is public); he saves the pictures there himself.
 - `renderer/wolf/local/` (gitignored): pictures that aren't ours (the CodePen's DualSense line art for the intro, an
   optional `logo.png`/`logo.svg`).
-- He dropped the webcam "fake VR" for Roblox. The TV PC will run **Bazzite** (it has Windows right now).
+- He dropped the webcam "fake VR" for Roblox.
+
+## Windows 11 (decided last: the TV PC runs Windows 11, not Bazzite)
+He chose **Windows 11** (Fortnite works; the launcher was made for Windows). The Linux code stays, untouched.
+- `main/wolf/win.js`: Windows versions of the system bits (Get-NetAdapter / netsh / WinRT radios for Wi-Fi and
+  airplane, shutdown/rundll32 power, tasklist/taskkill, windowed apps via PowerShell, Start menu shortcuts, Edge
+  `--app` windows for sites). PowerShell always via `-EncodedCommand`.
+- `main/wolf/store-win.js`: Wolf Store on **winget** (table `WIN`: Flathub id → winget id, Start menu shortcut, exe).
+  Store ids stay the Flathub ids (pictures/texts still from Flathub + App Store). Fortnite = Epic Games Launcher +
+  the `com.epicgames.launcher://` install URI. WhatsApp = WhatsApp Web. Installed list via `winget export`.
+  What was installed is recorded in `%LOCALAPPDATA%\WolfTV\store-apps.json` and joins the library
+  (`libraryEntries`, called from `main/library.js`). Renderer: `useWindowsCatalog()` in `catalog.js` hides what has
+  no Windows version; no Flathub "More games"/search on Windows.
+- `index.js`, `sys.js`, `usage.js`, `share.js`, `presence.js` (named pipe), `roms.js` (Dolphin portable in
+  `%LOCALAPPDATA%\WolfTV\Dolphin`, PCSX2 from winget, settings in `Documents\PCSX2`), `mcp.js` (PowerShell, own
+  RISKY_WIN list, screenshots via desktopCapturer): `win32` branches next to the Linux ones.
+- `install/windows/`: `INSTALAR.cmd` → `setup.ps1` (copies the app to `C:\WolfTV\app`, builds `syshelper.exe` and
+  `WolfShell.exe` with Windows' own csc, winget apps, Dolphin from dolphin-emu.org, debloat, TV settings, Sysinternals
+  Autologon, and **HKCU Winlogon Shell = WolfShell.exe** so the desktop never shows). `WolfShell.cs` restarts Wolf TV
+  if it closes; 4 closes in 2 min → puts Explorer back and signs out. `Back to Wolf TV.cmd`; Developer Mode has
+  "Windows desktop (for maintenance)". `GUIA.md` (PT): Rufus Windows 11 install on the unsupported 6th-gen CPU, then the setup.
+- Build the Windows package on Linux: `npx electron-builder --win dir --x64 --publish never -c.win.signAndEditExecutable=false`
+  (Concentus.dll / libVIIPER.dll fetched by `scripts/fetch-*.js`, faked as win32 with a `tar` shim for zips), then
+  `tools/pack-windows.sh` makes `dist/Wolf TV para Windows.zip`.
+- **Never run on real Windows yet.** Tested here: Linux still boots, the Windows store logic with a fake winget,
+  PowerShell parse checks.
 
 ## Status
 All 13 requested features are built and were tested in a virtual screen (Xvfb + Electron), packaged AppImage included.
@@ -101,6 +126,7 @@ See `install/PLANO.md` for the table, what is limited, and what won't be done (M
 **Not yet tested on the real PC** (sound, Bluetooth, brightness, real controllers, real camera speed, Dolphin/PCSX2 runs).
 
 ## Next steps (in order)
+0. **Windows:** he installs per `install/windows/GUIA.md` and reports what breaks (log: `C:\WolfTV\setup-log.txt`).
 1. **Publish.** The repo `a16277/wolf-tv` does not exist yet: the previous session couldn't create repos. Ask him to create it
    at github.com/new, **Public** (the install command downloads without login) and **empty**, then add it to the session
    and push `main`. The workflow builds the AppImage (~5 min).

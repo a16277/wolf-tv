@@ -100,10 +100,14 @@ export async function openDevMode({ tab = 'overview' } = {}) {
       } }, h('span', { html: icon('restart') }), h('b', {}, name), h('span', {}, desc));
       body.append(h('div', { class: 'dv-svcs' },
         row('helper', 'System helper', 'Volume, Bluetooth, controllers\' PS button'),
-        row('sound', 'Sound', 'PipeWire, if there\'s no sound'),
+        ...(wolf.platform === 'linux' ? [row('sound', 'Sound', 'PipeWire, if there\'s no sound')] : []),
         row('presence', 'Discord status', 'Reconnect to Discord'),
         row('launcher', 'Wolf TV', 'Close and open Wolf TV again')),
         h('button', { class: 'wf wbtn', 'data-k': 'demo', onclick: async () => { const { openWrapped } = await import('./playtime.js'); openWrapped({ demo: true }); } }, 'Preview Year in Review (test data)'),
+        ...(wolf.platform === 'win32' ? [h('button', { class: 'wf wbtn', 'data-k': 'desk', onclick: async () => {
+          if (!(await confirmDialog({ title: 'Go to the Windows desktop?', detail: 'Wolf TV signs out and Windows opens its normal desktop. To come back, open "Back to Wolf TV" on the desktop.', yes: 'Go to desktop', no: 'Cancel' }))) return;
+          wolf.invoke('wolf:desktopMode');
+        } }, 'Windows desktop (for maintenance)')] : []),
         h('button', { class: 'wf wbtn', 'data-k': 'off', onclick: () => { localStorage.removeItem('wolf.dev'); notify('Developer Mode is off'); scr.close(); } }, 'Turn off Developer Mode'));
     }
     if (keep) { const el = body.querySelector(`[data-k="${keep}"]`); if (el) scr.focus(el, { quiet: true }); }

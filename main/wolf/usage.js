@@ -59,6 +59,11 @@ class Usage {
   }
 
   async running() {
+    if (process.platform === 'win32') {
+      // Windows: the process names (the launcher's own game monitor covers Steam / Epic games).
+      const names = await require('./win').processNames();
+      return { flatpak: new Set(), cmdlines: [...names] };
+    }
     const out = { flatpak: new Set(), cmdlines: [] };
     await new Promise((res) => execFile('flatpak', ['ps', '--columns=application'], (e, so) => {
       String(so || '').split('\n').forEach((l) => l.trim() && out.flatpak.add(l.trim()));
@@ -82,7 +87,7 @@ class Usage {
       const alive = this.monitorIds.has(s.id)
         || (m.flatpak && r.flatpak.has(m.flatpak))
         || (m.steam && r.cmdlines.some((c) => c.includes(`AppId=${m.steam}`) || c.includes(`steam_appid=${m.steam}`)))
-        || (m.exe && r.cmdlines.some((c) => c.includes(m.exe)));
+        || (m.exe && r.cmdlines.some((c) => c.includes(process.platform === 'win32' ? m.exe.toLowerCase() : m.exe)));
       if (alive && s.seenAt === s.start) this.onAlive(s.id);   // its window is up: the launch screen can go
       if (alive) s.seenAt = now;
       // Give a game 40 s to show up (Steam / emulators take a while), then 10 s of grace.
@@ -107,6 +112,11 @@ class Usage {
   killCurrent() {
     const s = this.current();
     if (!s) return false;
+    if (process.platform === 'win32') {
+      if (s.match.exe) require('./win').killImage(s.match.exe);
+      else if (s.match.pid) require('./win').killPid(s.match.pid);
+      return !!(s.match.exe || s.match.pid);
+    }
     if (s.match.flatpak) execFile('flatpak', ['kill', s.match.flatpak], () => {});
     else if (s.match.steam) execFile('pkill', ['-f', `AppId=${s.match.steam}`], () => {});
     else if (s.match.exe) execFile('pkill', ['-f', s.match.exe], () => {});

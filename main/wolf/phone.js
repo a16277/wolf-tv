@@ -1,6 +1,7 @@
 // Wolf TV: the phone link, on the home network only.
 //   /p/<token>/remote   the phone as a TV remote or a PS5-style controller (full screen)
 //   /p/<token>/upload   send a picture or video from the phone as a TV background
+//   /p/<token>/avatar   send pictures from the phone for profile pictures (~/Pictures/Wolf TV Avatars)
 //   /p/<token>/file/<id> download something shared with a QR code (a Wrapped card, a capture)
 // The token is in the QR code shown on the TV, so only someone looking at the TV
 // can connect; addresses outside the home network are refused.
@@ -26,7 +27,9 @@ function isLocal(addr) {
 }
 
 class PhoneLink {
-  constructor({ dataDir, onAction, onText, onUpload, onVolume }) {
+  constructor({ dataDir, avatarDir, onAction, onText, onUpload, onAvatar, onVolume }) {
+    this.avatarDir = avatarDir;
+    this.onAvatar = onAvatar;
     this.token = crypto.randomBytes(9).toString('base64url');
     this.dataDir = dataDir;
     this.onAction = onAction;
@@ -78,6 +81,8 @@ class PhoneLink {
     if (route === 'remote') return this.html(res, REMOTE_PAGE);
     if (route === 'upload' && req.method === 'GET') return this.html(res, UPLOAD_PAGE);
     if (route === 'upload' && req.method === 'POST') return this.upload(req, res);
+    if (route === 'avatar' && req.method === 'GET') return this.html(res, AVATAR_PAGE);
+    if (route === 'avatar' && req.method === 'POST' && this.avatarDir) return saveAvatar(req, res, this.avatarDir, (f) => this.onAvatar && this.onAvatar(f));
     const f = /^file\/([0-9a-f]+)$/.exec(route);
     if (f && this.files.has(f[1])) {
       const it = this.files.get(f[1]);
@@ -110,6 +115,29 @@ class PhoneLink {
       this.onUpload({ file, name, type });
     });
   }
+}
+
+/** A profile picture from the phone: pictures only, up to 25 MB, into the avatars folder. */
+function saveAvatar(req, res, dir, done) {
+  const type = String(req.headers['content-type'] || '');
+  const ext = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif' }[type];
+  if (!ext) { res.writeHead(415); res.end('Only PNG, JPEG, WebP or GIF pictures'); return; }
+  let base = '';
+  try { base = decodeURIComponent(String(req.headers['x-name'] || '')); } catch {}
+  base = base.replace(/\.[^.]*$/, '').replace(/[^\w\- ]/g, '_').trim().slice(0, 60) || 'avatar';
+  fs.mkdirSync(dir, { recursive: true });
+  const name = `${base}-${Date.now().toString(36)}${ext}`;
+  const file = path.join(dir, name);
+  const out = fs.createWriteStream(file);
+  let size = 0, bad = false;
+  req.on('data', (c) => { size += c.length; if (size > 25 * 1024 * 1024 && !bad) { bad = true; req.destroy(); out.destroy(); fs.rm(file, () => {}); } });
+  req.pipe(out);
+  out.on('finish', () => {
+    if (bad) return;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{"ok":true}');
+    done({ file: name });
+  });
 }
 
 /* ------------------------------------------------------------ the pages */
@@ -202,4 +230,21 @@ bar.style.display='block';msg.textContent='Sending…';const x=new XMLHttpReques
 x.upload.onprogress=e=>{if(e.lengthComputable)fill.style.width=(100*e.loaded/e.total)+'%'};x.onload=()=>{msg.textContent=x.status===200?'Done! Look at the TV.':'That file could not be sent.'};x.onerror=()=>{msg.textContent='Connection lost. Try again.'};x.send(file)};
 </script></body></html>`;
 
-module.exports = { PhoneLink, lanIp, isLocal, PORT };
+const AVATAR_PAGE = `${PAGE_HEAD}
+<style>main{max-width:520px;margin:0 auto;padding:28px 20px;text-align:center}h1{font-size:24px;margin:10px 0 6px}p{color:#9aa3b5;margin:0 0 22px}
+label{display:block;border:2px dashed #2f3644;border-radius:14px;padding:46px 16px;background:#12151c;font-weight:600}input{display:none}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:20px}.grid div{position:relative;aspect-ratio:1;border-radius:50%;background:#1d2029 center/cover}
+.grid div.ok::after{content:'';position:absolute;right:4px;bottom:4px;width:18px;height:18px;border-radius:50%;background:#30d158}.grid div.err{outline:3px solid #ff453a}
+#msg{margin-top:16px;font-weight:600}</style></head><body><main>
+<h1>Send profile pictures</h1><p>Pick one or more pictures. They show up on the TV in Profile Picture, ready to choose.</p>
+<label>Choose pictures<input type="file" id="f" accept="image/png,image/jpeg,image/webp,image/gif" multiple></label>
+<div class="grid" id="g"></div><div id="msg"></div></main>
+<script>
+const f=document.getElementById('f'),g=document.getElementById('g'),msg=document.getElementById('msg');
+const send=(file,el)=>new Promise(r=>{const x=new XMLHttpRequest();x.open('POST',location.pathname);x.setRequestHeader('Content-Type',file.type);x.setRequestHeader('X-Name',encodeURIComponent(file.name).slice(0,80));x.onload=()=>{el.classList.add(x.status===200?'ok':'err');r(x.status===200)};x.onerror=()=>{el.classList.add('err');r(false)};x.send(file)});
+f.onchange=async()=>{const files=[...f.files];if(!files.length)return;msg.textContent='Sending '+files.length+'…';let ok=0;
+for(const file of files){const el=document.createElement('div');el.style.backgroundImage='url('+URL.createObjectURL(file)+')';g.prepend(el);if(await send(file,el))ok++}
+msg.textContent=ok===files.length?'Done! Look at the TV.':ok+' of '+files.length+' sent.';f.value=''};
+</script></body></html>`;
+
+module.exports = { PhoneLink, lanIp, isLocal, PORT, AVATAR_PAGE, saveAvatar };

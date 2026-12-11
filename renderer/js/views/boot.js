@@ -374,7 +374,7 @@ class Welcome {
             if (name && name.trim()) await updateProfile(p.id, { name: name.trim() });
           },
         },
-        { label: 'Choose Picture…', icon: 'image', run: () => pickProfileImage(p.id) },
+        { label: 'Choose Picture…', icon: 'image', run: () => (window.wolfAvatars ? window.wolfAvatars.open(p.id) : pickProfileImage(p.id)) }, // (Wolf TV: gallery + phone)
         p.image ? { label: 'Remove Picture', icon: 'close', run: () => (api.removeProfileImage(p.image).catch(() => {}), updateProfile(p.id, { image: null })) } : null,
         { label: 'Change Color', icon: 'sliders', run: () => updateProfile(p.id, { avatar: ((p.avatar || 0) + 1) % AVATARS.length }) },
         profiles().length > 1

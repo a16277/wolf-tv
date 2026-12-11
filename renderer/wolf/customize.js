@@ -7,48 +7,19 @@ import { h, openScreen, icon, sfx, wolf, notify, confirmDialog } from './ui.js';
 import { openCameraTest } from './camtest.js';
 import { openPlaytime, openWrapped, wrappedSeason } from './playtime.js';
 import { introEnabled } from './intro.js';
-import { activeProfileId, profiles, updateProfile, pickProfileImage } from '../js/profiles.js';
+import { openAvatarPicker } from './avatars.js';
+import { on } from '../js/state.js';
 import { avatarHtml } from '../js/ui/avatar.js';
 
 /* --------------------------------------------------------- profile picture */
-// Pictures from the "Wolf TV Avatars" folder in Pictures (any images you saved), or one photo picked now.
-async function setProfileImage(url) {
-  if (!url) return;
-  const id = activeProfileId();
-  const old = profiles().find((p) => p.id === id);
-  await updateProfile(id, { image: url });
-  if (old && old.image && old.image !== url) window.api.removeProfileImage(old.image).catch(() => {});
-  notify('Profile picture changed');
-}
-async function avatarSection(sec) {
+function avatarSection(sec) {
   const me = h('div', { class: 'cu-av-me' });
-  const drawMe = () => { me.innerHTML = avatarHtml('cu-av-big'); };
-  drawMe();
-  const lib = (await wolf.invoke('wolf:avatar:library').catch(() => null)) || { dir: '', files: [] };
-  const pick = (file) => {
-    const img = h('img', { alt: '', draggable: 'false' });
-    wolf.invoke('wolf:avatar:read', file).then((r) => { if (r) img.src = URL.createObjectURL(new Blob([r.data], { type: r.type })); }).catch(() => {});
-    return h('button', { class: 'wf cu-av', onclick: async () => { await setProfileImage(await wolf.invoke('wolf:avatar:use', file)); drawMe(); } }, img);
-  };
-  const upload = h('button', { class: 'wf cu-av cu-av-up', onclick: async () => {
-    // The preview in a browser has its own file picker; on the TV, the launcher's file browser.
-    if (wolf.previewPickImage) await setProfileImage(await wolf.previewPickImage());
-    else await pickProfileImage(activeProfileId());
-    drawMe();
-  } }, h('span', { html: icon('image') }), h('span', {}, 'Upload photo'));
-  const plain = h('button', { class: 'wf cu-av cu-av-up', onclick: async () => {
-    const id = activeProfileId();
-    const old = profiles().find((p) => p.id === id);
-    await updateProfile(id, { image: null });
-    if (old && old.image) window.api.removeProfileImage(old.image).catch(() => {});
-    drawMe();
-    notify('Profile picture removed');
-  } }, h('span', { html: icon('user') }), h('span', {}, 'No picture'));
-  return sec('Profile picture',
-    h('div', { class: 'cu-av-wrap' }, me, h('div', { class: 'cu-av-grid' }, upload, ...lib.files.map(pick), plain)),
-    h('div', { class: 'cu-note', 'data-copy': lib.dir }, lib.files.length
-      ? `Add more by saving pictures into: ${lib.dir}`
-      : `Save the pictures you like into this folder and they show up here: ${lib.dir}`));
+  const draw = () => { me.innerHTML = avatarHtml('cu-av-big'); };
+  draw();
+  on('settings', draw);
+  return sec('Profile picture', h('div', { class: 'cu-av-wrap' }, me,
+    h('button', { class: 'wf wbtn', onclick: () => openAvatarPicker() }, h('span', { html: icon('image') }), 'Choose picture'),
+    h('div', { class: 'cu-note' }, 'Pick one of your pictures, upload one, or send them from your phone.')));
 }
 
 /* ------------------------------------------------------------ backgrounds */
@@ -115,7 +86,7 @@ export async function applyBackground(sel = JSON.parse(localStorage.getItem('wol
     bgEl.append(r.type.startsWith('video/') ? h('video', { src: bgUrl, autoplay: true, muted: true, loop: true, playsinline: true }) : h('img', { src: bgUrl }));
   }
 }
-function setBg(sel) { localStorage.setItem('wolf.bg', JSON.stringify(sel)); applyBackground(sel); notify('Background changed'); }
+function setBg(sel) { localStorage.setItem('wolf.bg', JSON.stringify(sel)); applyBackground(sel); notify('Background changed', '', { icon: 'image' }); }
 
 /* ----------------------------------------------------------------- page */
 export async function openCustomize({ section = null } = {}) {
@@ -129,7 +100,7 @@ export async function openCustomize({ section = null } = {}) {
   const sec = (title, ...kids) => h('section', { class: 'cu-sec' }, h('h3', {}, title), ...kids);
   const current = JSON.parse(localStorage.getItem('wolf.bg') || 'null');
 
-  body.append(await avatarSection(sec));
+  body.append(avatarSection(sec));
 
   // Backgrounds
   const uploads = await wolf.invoke('wolf:bg:list').catch(() => []);
@@ -137,7 +108,7 @@ export async function openCustomize({ section = null } = {}) {
   const swatch = (name, sel, style) => h('button', { class: `wf cu-sw${current && JSON.stringify(current) === JSON.stringify(sel) ? ' on' : ''}`, onclick: (e) => { body.querySelectorAll('.cu-sw.on').forEach((x) => x.classList.remove('on')); e.currentTarget.classList.add('on'); setBg(sel); } },
     h('span', { class: 'cu-sw-img', style }), h('span', { class: 'cu-sw-n' }, name));
   body.append(sec('Background',
-    h('div', { class: 'cu-row' }, h('button', { class: `wf cu-sw${!current ? ' on' : ''}`, onclick: () => { localStorage.removeItem('wolf.bg'); applyBackground(null); notify('Back to the theme background'); } }, h('span', { class: 'cu-sw-img theme', html: icon('sparkle') }), h('span', { class: 'cu-sw-n' }, 'Theme (default)'))),
+    h('div', { class: 'cu-row' }, h('button', { class: `wf cu-sw${!current ? ' on' : ''}`, onclick: () => { localStorage.removeItem('wolf.bg'); applyBackground(null); notify('Back to the theme background', '', { icon: 'image' }); } }, h('span', { class: 'cu-sw-img theme', html: icon('sparkle') }), h('span', { class: 'cu-sw-n' }, 'Theme (default)'))),
     ...COLLECTIONS.map(([name, list]) => h('div', { class: 'cu-coll' }, h('div', { class: 'cu-coll-n' }, name), h('div', { class: 'cu-row' }, ...list.map(([n, css]) => swatch(n, { css }, { background: css }))))),
     h('div', { class: 'cu-coll' }, h('div', { class: 'cu-coll-n' }, 'Yours'), h('div', { class: 'cu-row' },
       ...uploads.map((u) => swatch(u.name, { file: u.file }, { background: u.video ? '#222' : '#333' })),
@@ -173,7 +144,7 @@ export async function openCustomize({ section = null } = {}) {
       () => localStorage.getItem('wolf.standby') || '30', (v) => { localStorage.setItem('wolf.standby', v); wolf.invoke('wolf:standby', +v); })));
   body.append(sec('Discord status',
     h('div', { class: 'cu-note' }, presence.configured ? (presence.connected ? 'Discord shows "Using Wolf TV" and what you play.' : 'Set up: it shows while the Discord app is open.') : 'Shows "Using Wolf TV · Playing Roblox" on your Discord profile, only while Discord is open. Create an app called "Wolf TV" at discord.com/developers, copy its Application ID and paste it here (or type it from your phone).'),
-    h('div', { class: 'cu-row' }, h('label', { class: 'wf cu-field', onclick: () => idBox.focus() }, idBox), h('button', { class: 'wf wbtn', onclick: async () => { localStorage.setItem('wolf.discordId', idBox.value.trim()); const st = await wolf.invoke('wolf:presence:set', idBox.value.trim()); notify(st.configured ? 'Discord status saved' : 'Discord status off'); } }, 'Save'))));
+    h('div', { class: 'cu-row' }, h('label', { class: 'wf cu-field', onclick: () => idBox.focus() }, idBox), h('button', { class: 'wf wbtn', onclick: async () => { localStorage.setItem('wolf.discordId', idBox.value.trim()); const st = await wolf.invoke('wolf:presence:set', idBox.value.trim()); notify(st.configured ? 'Discord status saved' : 'Discord status off', '', { icon: 'discord' }); } }, 'Save'))));
   const folders = await wolf.invoke('wolf:roms:folders').catch(() => null);
   const status = await wolf.invoke('wolf:status').catch(() => ({}));
   body.append(sec('Wii and PS2 games',

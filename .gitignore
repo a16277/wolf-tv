@@ -3,3 +3,7 @@ dist/
 
 # Wolf TV: pictures that are not ours (PS5 controller photo, logos): kept on this computer only
 renderer/wolf/local/
+main/native/*.dll
+main/native/*.exe
+main/native/*-license*.txt
+main/native/*-licenses.txt

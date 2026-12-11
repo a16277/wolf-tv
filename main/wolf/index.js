@@ -20,7 +20,12 @@ const { McpServer } = require('./mcp');
 const store = require('./store');
 
 module.exports = function setupWolf({ getWin, send, library, settings, system, dataDir, showLauncher }) {
+  // Profile pictures to choose from (Customize / Settings › Profile, sent from the phone too).
+  const avatarLib = path.join(os.homedir(), 'Pictures', 'Wolf TV Avatars');
   const linux = process.platform === 'linux';
+  const win = process.platform === 'win32';
+  const wolfOs = linux || win;   // (Wolf TV's own PC: Bazzite or Windows 11)
+  const winSys = win ? require('./win') : null;
   const event = (type, data = {}) => send('wolf:event', { type, ...data });
   const S = settings.data;
 
@@ -46,7 +51,7 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
 
   /* -------------------------------------------------------------------- DSU */
   const dsu = new DsuServer(roms.DSU_CAMERA_PORT);
-  if (linux) dsu.start();
+  if (wolfOs) dsu.start();
   ipcMain.on('wolf:dsu', (_e, slot, state) => dsu.update(slot, state));
   // The camera keeps tracking while a game is in front (Chromium slows hidden windows down otherwise).
   ipcMain.on('wolf:camera', (_e, on) => { try { const w = getWin(); if (w && !w.isDestroyed()) w.webContents.setBackgroundThrottling(!on); } catch {} });
@@ -57,11 +62,13 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
     onAction: (action, held) => event('phone-action', { action, held }),
     onText: (text, enter) => event('phone-text', { text, enter }),
     onUpload: (f) => event('background-added', { file: f.file, name: f.name, type: f.type }),
+    avatarDir: avatarLib,
+    onAvatar: (f) => event('avatar-added', { file: f.file }),
     onVolume: async (d) => {
       try { const v = await system.volume(); await system.setVolume(Math.max(0, Math.min(100, v.volume + d * 5))); event('volume', { volume: v.volume + d * 5 }); } catch {}
     },
   });
-  if (linux) phone.start();
+  if (wolfOs) phone.start();
 
   /* --------------------------------------------------- confirmations on the TV */
   const pending = new Map();
@@ -100,7 +107,7 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
       restart: async (name) => {
         if (name === 'launcher') { setTimeout(() => { app.relaunch(); app.exit(0); }, 500); }
         else if (name === 'helper') { try { system.proc && system.proc.kill(); } catch {} }
-        else if (name === 'sound') await sys.run('systemctl', ['--user', 'restart', 'pipewire', 'pipewire-pulse', 'wireplumber'], 20000);
+        else if (name === 'sound' && linux) await sys.run('systemctl', ['--user', 'restart', 'pipewire', 'pipewire-pulse', 'wireplumber'], 20000);
         else if (name === 'presence') { presence.close(); presence.ensure(); }
       },
     },
@@ -117,7 +124,7 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
   system.on && system.on('tvremote', () => { lastInput = Date.now(); event('tvremote'); });
   setInterval(async () => {
     const mins = Number(S.wolfStandbyMinutes ?? 30);
-    if (!linux || !mins || Date.now() - lastInput < mins * 60000) return;
+    if (!wolfOs || !mins || Date.now() - lastInput < mins * 60000) return;
     if (usage.current()) return;                                   // a game or app is open
     if (await sys.busyAudio()) { lastInput = Date.now(); return; } // in a call (Discord…)
     try { if (await system.request('mediaPlaying')) return; } catch {}
@@ -135,7 +142,7 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
   handle('airplane', (on) => sys.setAirplane(on));
   handle('batteries', () => sys.batteries());
   handle('stats', () => sys.stats());
-  handle('power', (a) => (linux ? sys.power(a) : false));
+  handle('power', (a) => (wolfOs ? sys.power(a) : false));
   handle('logs', (n = 200) => ({ logs: sys.logs.slice(-n), errors: sys.errors.slice(-50) }));
 
   handle('usage:start', (gameId, opts = {}) => {
@@ -155,8 +162,9 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
   handle('presence:status', () => presence.status());
 
   handle('phone:urls', async () => {
-    const remote = phone.url('remote'), upload = phone.url('upload');
-    return { remote, upload, remoteQr: await QRCode.toString(remote, { type: 'svg', margin: 1 }), uploadQr: await QRCode.toString(upload, { type: 'svg', margin: 1 }), ip: lanIp() };
+    const remote = phone.url('remote'), upload = phone.url('upload'), avatar = phone.url('avatar');
+    const qr = (u) => QRCode.toString(u, { type: 'svg', margin: 1 });
+    return { remote, upload, avatar, remoteQr: await qr(remote), uploadQr: await qr(upload), avatarQr: await qr(avatar), ip: lanIp() };
   });
   handle('phone:shareFile', async (file, name, type) => {
     const url = phone.share(file, name, type);
@@ -166,7 +174,6 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
 
   // Profile pictures: any image in ~/Pictures/Wolf TV Avatars shows in Customize › Profile picture;
   // the one chosen is copied into the launcher's own avatars folder (app://avatar/...).
-  const avatarLib = path.join(os.homedir(), 'Pictures', 'Wolf TV Avatars');
   const AV_IMG = /\.(png|jpe?g|webp|gif|svg)$/i;
   const inLib = (file) => { const f = path.resolve(avatarLib, String(file)); return f.startsWith(avatarLib + path.sep) && AV_IMG.test(f) ? f : null; };
   handle('avatar:library', () => {
@@ -225,14 +232,33 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
   handle('mcp:status', () => mcp.status());
   handle('mcp:undo', (id) => mcp.undo(id));
 
-  handle('apps:list', () => require('../linuxapps').scanApps().map((a) => {
-    let icon = null;
-    try {
-      if (a.icon) icon = `data:${a.icon.endsWith('.svg') ? 'image/svg+xml' : 'image/png'};base64,${fs.readFileSync(a.icon).toString('base64')}`;
-    } catch {}
-    return { id: a.id, name: a.name, icon, flatpakId: a.flatpakId };
-  }));
+  handle('apps:list', async () => {
+    if (win) {
+      // Windows: the apps in the Start menu, with their own icons.
+      const list = winSys.startMenuApps();
+      return Promise.all(list.map(async (a, i) => {
+        let icon = null;
+        try { icon = (await app.getFileIcon(a.lnk, { size: 'large' })).toDataURL(); } catch {}
+        return { id: `win-${i}-${a.name}`, name: a.name, icon, lnk: a.lnk };
+      }));
+    }
+    return require('../linuxapps').scanApps().map((a) => {
+      let icon = null;
+      try {
+        if (a.icon) icon = `data:${a.icon.endsWith('.svg') ? 'image/svg+xml' : 'image/png'};base64,${fs.readFileSync(a.icon).toString('base64')}`;
+      } catch {}
+      return { id: a.id, name: a.name, icon, flatpakId: a.flatpakId };
+    });
+  });
   handle('apps:open', (id) => {
+    if (win) {
+      const name = String(id).replace(/^win-\d+-/, '');
+      const a = winSys.startMenuApps().find((x) => x.name === name);
+      if (!a) return false;
+      winSys.openPath(a.lnk);
+      usage.start({ id: `app-${a.name}`, name: a.name, launch: null }, { profile, kind: 'app' });
+      return true;
+    }
     const a = require('../linuxapps').scanApps().find((x) => x.id === id);
     if (!a) return false;
     require('child_process').spawn(a.launch.target, require('../launcher').splitArgs(a.launch.args || ''), { detached: true, stdio: 'ignore', cwd: os.homedir() }).on('error', () => {}).unref();
@@ -244,11 +270,29 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
   handle('store:search', (q) => store.search(q).catch(() => []));
   handle('store:installed', () => store.installed());
   handle('store:jobs', () => [...store.jobs.entries()].map(([id, j]) => ({ id, ...j })));
-  handle('store:install', (id) => store.job('install', id, (p) => event('store-progress', p)).then((ok) => { if (ok) library.scan && library.scan({ silent: true }); return ok; }));
-  handle('store:uninstall', (id) => store.job('uninstall', id, (p) => event('store-progress', p)));
+  const rescan = (ok) => { if (ok && library.scan) library.scan({ silent: true }); return ok; };
+  const tell = (p) => event('store-progress', p);
+  handle('store:appstore', (id) => store.appstore(id).catch(() => null));
+  handle('store:collection', (name, page) => store.collection(name, page).catch(() => ({ hits: [], total: 0 })));
+  handle('store:updates', () => store.updates());
+  handle('store:install', (id, entry) => (String(id).startsWith('web:') ? store.installWeb({ ...(entry || {}), id }, tell) : store.job('install', id, tell, entry)).then(rescan));
+  handle('store:update', (id) => store.job('update', id, tell));
+  handle('store:uninstall', (id) => (String(id).startsWith('web:') ? Promise.resolve(store.removeWeb(id, tell)) : store.job('uninstall', id, tell)).then(rescan));
   handle('store:launch', (id) => store.launch(id));
   // Open apps (renderer/wolf/switcher.js): Flatpak apps that are running now.
   handle('running', async () => {
+    if (win) {
+      // Windows: every app with a window on the screen (one per program).
+      const seen = new Map();
+      for (const w of await winSys.windows()) {
+        const key = w.exe.toLowerCase();
+        if (seen.has(key)) continue;
+        let icon = null;
+        try { if (w.path) icon = (await app.getFileIcon(w.path, { size: 'large' })).toDataURL(); } catch {}
+        seen.set(key, { id: `pid:${w.pid}`, name: w.name || w.title, icon, art: null, since: 0 });
+      }
+      return [...seen.values()];
+    }
     const out = await new Promise((r) => require('child_process').execFile('flatpak', ['ps', '--columns=application,pid'], (e, o) => r(e ? '' : String(o))));
     const seen = new Map();
     for (const line of out.split('\n')) {
@@ -260,9 +304,27 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
     }
     return [...seen.values()];
   });
-  handle('running:close', (id) => { if (!/^[\w.-]+$/.test(String(id))) return false; require('child_process').execFile('flatpak', ['kill', id], () => {}); return true; });
-  handle('running:focus', (id) => store.launch(id));
+  handle('running:close', (id) => {
+    if (win) { const m = /^pid:(\d+)$/.exec(String(id)); if (!m) return false; system.request('closeWindows', { pid: +m[1] }).catch(() => {}); setTimeout(() => winSys.killPid(+m[1]), 4000); return true; }
+    if (!/^[\w.-]+$/.test(String(id))) return false; require('child_process').execFile('flatpak', ['kill', id], () => {}); return true;
+  });
+  handle('running:focus', (id) => {
+    if (win) { const m = /^pid:(\d+)$/.exec(String(id)); if (!m) return false; return system.request('focusProc', { pid: +m[1] }).then(() => true, () => false); }
+    return store.launch(id);
+  });
+  handle('store:supported', () => (store.supported ? store.supported() : null));
+  // Apps keep themselves up to date: a minute after start, then every 6 hours, everything with an
+  // update waiting is updated in the background (an app that's open gets it next time it starts).
+  // Off with Customize's setting wolfAutoUpdate = false.
+  const autoUpdate = async () => {
+    if (!wolfOs || S.wolfAutoUpdate === false) return;
+    const ups = await store.updates().catch(() => []);
+    for (const id of ups) await store.job('update', id, tell).catch(() => {});
+  };
+  if (wolfOs) { setTimeout(autoUpdate, 60 * 1000).unref(); setInterval(autoUpdate, 6 * 3600 * 1000).unref(); }
+  handle('store:autoUpdate', (on) => { if (typeof on === 'boolean') { S.wolfAutoUpdate = on; settings.saveSoon(); } return S.wolfAutoUpdate !== false; });
   handle('store:open', () => {
+    if (win) { require('electron').shell.openExternal('ms-windows-store://home'); return true; }
     // Bazzite's app store (Bazaar), else KDE Discover: install anything (TikTok, Netflix, browsers…).
     const cp = require('child_process');
     cp.execFile('flatpak', ['info', 'io.github.kolunmi.Bazaar'], (e) => {
@@ -272,6 +334,14 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
     return true;
   });
   handle('restart', (what) => mcp.ctx.restart(what));
+  // Windows: Wolf TV is the PC's whole screen (install/windows/setup.ps1 makes it the shell, so
+  // Windows' desktop never shows). This goes to the normal Windows desktop until "Back to Wolf TV".
+  handle('desktopMode', async () => {
+    if (!win) return false;
+    await winSys.run('reg.exe', ['add', 'HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon', '/v', 'Shell', '/t', 'REG_SZ', '/d', 'explorer.exe', '/f']);
+    await winSys.run('shutdown.exe', ['/l']);
+    return true;
+  });
   handle('standby', (m) => { S.wolfStandbyMinutes = Number(m) || 0; settings.saveSoon(); return true; });
   handle('openSourceFolder', () => sourceDir);
 
@@ -293,7 +363,7 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
   const origHandle = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (channel, fn) => origHandle(channel, channel !== 'game:launch' ? fn : async (e, id, ...rest) => {
     const g = library.find(id);
-    if (linux && g && g.romFile) {
+    if (wolfOs && g && g.romFile) {
       let list = null;
       if (g.system === 'wii' || g.system === 'gc') {
         const answer = await askPlayers(g);
@@ -304,7 +374,7 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
       if (!r.ok) throw new Error(r.message);
     }
     const result = await fn(e, id, ...rest);
-    if (g && linux) usage.start(g, { profile, kind: 'game' });   // (Windows keeps the launcher's own tracking)
+    if (g && wolfOs) usage.start(g, { profile, kind: 'game' });   // (the launcher keeps its own tracking too)
     return result;
   });
   function prepareEmulator(game, list) {
@@ -341,6 +411,6 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
     return out;
   }
 
-  sys.log('info', 'wolf', `Wolf TV ready (${process.platform}). Phone: ${linux ? phone.url('remote') : 'off'}`);
+  sys.log('info', 'wolf', `Wolf TV ready (${process.platform}). Phone: ${wolfOs ? phone.url('remote') : 'off'}`);
   return { onSend, presence, usage, mcp, dsu, phone };
 };

@@ -7,6 +7,11 @@ if ! command -v node >/dev/null 2>&1; then
   read -n 1 -s -r -p "Press any key to close."
   exit 1
 fi
+# The first time: the two small packages the preview needs (no Electron, nothing else).
+if [ ! -d node_modules/ws ] || [ ! -d node_modules/qrcode ]; then
+  echo "Preparing (only the first time)..."
+  npm install --omit=dev --no-audit --no-fund >/dev/null 2>&1 || { echo "Couldn't prepare: is the Mac online?"; read -n 1 -s -r; exit 1; }
+fi
 echo "Wolf TV UI preview: http://localhost:5178"
 echo "Keys: arrows = move, Enter = select, Esc = back, F3 = Quick Settings, F4 = Apps, F6 = Customize."
 echo "Close this window to stop it."

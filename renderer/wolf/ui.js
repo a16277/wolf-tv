@@ -142,7 +142,7 @@ export function confirmDialog({ title, detail = '', yes = 'Allow', no = 'Don\'t 
 }
 
 export function notify(title, body = '', opts = {}) {
-  try { toast({ title, body, icon: opts.icon || 'bell', kind: opts.kind || 'system', error: !!opts.error, duration: opts.duration }); } catch { console.log(title, body); }
+  try { toast({ title, body, icon: opts.icon || 'bell', image: opts.image || null, kind: opts.kind || 'system', error: !!opts.error, duration: opts.duration }); } catch { console.log(title, body); }
 }
 
 export function fmtMinutes(min) {

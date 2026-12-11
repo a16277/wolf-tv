@@ -73,7 +73,7 @@ class Library {
       launchCount: 0,
       favorite: false,
       hidden: false,
-      category: 'game',
+      category: r.category || 'game', // (Wolf TV: Linux media apps come in as 'media')
       art: {},
       artVersion: 0,
       meta: {},
@@ -139,6 +139,15 @@ class Library {
         found.push(...require('./linuxapps').scanLinuxApps(s).games);
       } catch (err) {
         console.warn('[scan] linux apps failed', err);
+      }
+    }
+    // Wolf TV on Windows: Wii / GameCube / PS2 discs (main/wolf/roms.js), as on Linux.
+    if (process.platform === 'win32' && s.scanLinuxApps !== false) {
+      try {
+        found.push(...require('./wolf/roms').scanRoms(s.wolfRomFolders || []));
+        found.push(...(await require('./wolf/store').libraryEntries()));   // (what Wolf Store installed)
+      } catch (err) {
+        console.warn('[scan] wolf roms failed', err);
       }
     }
     for (const folder of s.folders || []) {
