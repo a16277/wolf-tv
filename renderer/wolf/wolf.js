@@ -33,6 +33,8 @@ const devOpen = () => openDevMode();
 const quick = () => openQuickSettings({ onDev: devOpen });
 
 async function start() {
+  // Lighter effects on Windows (the TV's PC has a small Intel graphics chip).
+  if (wolf.platform === 'win32' || (navigator.hardwareConcurrency || 8) <= 4) document.body.classList.add('wolf-lite');
   restoreDisplay();
   applyBackground().catch(() => {});
   initConnectScreen();
@@ -62,26 +64,16 @@ async function start() {
   watchSwitcherButton();   // hold Create (or F7): open apps
   addEventListener('keydown', (e) => {
     if (e.repeat) return;
-    if (e.key === 'F3') { e.preventDefault(); quick(); }
+    if (e.key === 'F3') { e.preventDefault(); if (!document.querySelector('#overlays > .qm:not(.closing)')) externalAction('guide'); }
     else if (e.key === 'F4') { e.preventDefault(); openApps(); }
     else if (e.key === 'F6') { e.preventDefault(); openCustomize(); }
   }, true);
-  // Long press on the PS / Home button: Quick Settings (a short press is the PS5 quick menu, as before).
-  let psDown = 0, psFired = false;
-  const poll = () => {
+  // The PS / Home button opens the launcher's PS5 Control Center (Wolf TV's screens are in its bar:
+  // Wi-Fi and More, Apps, Customize). Controllers only count as activity here, a few times a second.
+  setInterval(() => {
     const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
-    const ps = pads.some((p) => p.buttons[16] && p.buttons[16].pressed);
-    if (ps && !psDown) { psDown = performance.now(); psFired = false; }
-    if (!ps) psDown = 0;
-    if (ps && !psFired && performance.now() - psDown > 600) {
-      psFired = true;
-      if (document.querySelector('#overlays > .qm:not(.closing)')) externalAction('guide');   // (closes the quick menu the press opened)
-      if (!isQuickOpen()) quick();
-    }
-    if (pads.length) activity();
-    requestAnimationFrame(poll);
-  };
-  requestAnimationFrame(poll);
+    if (pads.some((p) => p.buttons.some((b) => b.pressed) || p.axes.some((a) => Math.abs(a) > 0.5))) activity();
+  }, 400);
 
   /* -------------------------------------------------------- activity (standby) */
   let lastAct = 0;
@@ -96,7 +88,7 @@ async function start() {
       wolf.invoke('wolf:confirm:answer', ev.id, ok);
     } else if (ev.type === 'phone-action') {
       activity();
-      if (ev.action === 'options' && !topOverlay()) quick();
+      if (ev.action === 'options' && !topOverlay()) externalAction('guide');
       else externalAction(ev.action, { repeat: !!ev.held });
     } else if (ev.type === 'phone-text') {
       typeFromPhone(ev.text, ev.enter);

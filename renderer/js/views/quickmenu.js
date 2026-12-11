@@ -285,6 +285,12 @@ export class QuickMenu {
       { id: 'bluetooth', icon: 'bluetooth', label: 'Bluetooth', panel: () => this.bluetoothPanel() },
       { id: 'accessories', icon: 'gamepad', label: 'Accessories', panel: () => this.accessoriesPanel() },
       { id: 'display', icon: 'display', label: 'Screen', panel: () => this.displayPanel() },
+      // (Wolf TV: its own screens in the same bar)
+      ...(window.wolfTV ? [
+        { id: 'wolf-network', icon: 'wifi', label: 'Wi-Fi and More', run: () => (close(), window.wolfTV.quick()) },
+        { id: 'wolf-apps', icon: 'grid', label: 'Apps', run: () => (close(), window.wolfTV.openApps()) },
+        { id: 'wolf-customize', icon: 'palette', label: 'Personalize', run: () => (close(), window.wolfTV.openCustomize()) },
+      ] : []),
       { id: 'settings', icon: 'settings', label: 'Settings', run: () => (close(), this.router.open('settings')) },
       { id: 'power', icon: 'power', label: 'Power', panel: () => this.powerPanel() },
     ].filter(Boolean);

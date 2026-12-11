@@ -19,7 +19,7 @@ class Usage {
     try { Object.assign(this.data, JSON.parse(fs.readFileSync(file, 'utf8'))); } catch {}
     this.active = new Map();   // id -> { id, name, kind, profile, start, match, seenAt }
     this.monitorIds = new Set();
-    this.timer = setInterval(() => this.poll(), 2500);
+    this.timer = setInterval(() => this.poll(), process.platform === 'win32' ? 5000 : 2500);   // (Windows: tasklist costs more)
     this.saveT = null;
   }
 

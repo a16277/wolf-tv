@@ -28,7 +28,21 @@ async function psJson(script, timeout) {
 }
 
 /* ------------------------------------------------------------- network */
-async function network() {
+// Reading it starts PowerShell (a second of CPU on this PC): the last answer is given straight
+// away and read again behind when it's older than 15 s; a switch flipped reads it fresh.
+let netCache = { at: 0, data: null, busy: null };
+function network({ fresh = false } = {}) {
+  const read = () => (netCache.busy = netCache.busy || readNetwork().then((d) => { netCache = { at: Date.now(), data: d, busy: null }; return d; }, () => { netCache.busy = null; return netCache.data; }));
+  if (fresh || !netCache.data) return read();
+  if (Date.now() - netCache.at > 15000) read();
+  return Promise.resolve(netCache.data);
+}
+let radioCache = { at: 0, list: [] };
+async function cachedRadios() {
+  if (Date.now() - radioCache.at > 60000) radioCache = { at: Date.now(), list: await radios() };
+  return radioCache.list;
+}
+async function readNetwork() {
   const out = { wifi: { available: false, on: false, ssid: '', signal: 0 }, ethernet: false, online: false, ip: '', airplane: false, hostname: os.hostname() };
   for (const list of Object.values(os.networkInterfaces())) {
     for (const a of list || []) if (a.family === 'IPv4' && !a.internal && !out.ip) out.ip = a.address;
@@ -49,7 +63,7 @@ async function network() {
       out.wifi.signal = sig ? +sig[1] : 0;
       out.online = true;
     }
-    const radio = await radios();
+    const radio = await cachedRadios();
     const wifiRadio = radio.find((r) => r.Kind === 'WiFi');
     if (wifiRadio) out.wifi.on = wifiRadio.State === 'On';
     out.airplane = radio.length > 0 && radio.every((r) => r.State !== 'On');
@@ -75,8 +89,9 @@ async function setRadio(kinds, on) {
   await ps(`${RADIO_PS}; $list | ? { ${filter} } | % { Await ($_.SetStateAsync('${on ? 'On' : 'Off'}')) ([Windows.Devices.Radios.RadioAccessStatus]) | Out-Null }`, 15000);
   return true;
 }
-const setWifi = (on) => setRadio(['WiFi'], on);
-const setAirplane = (on) => setRadio(['WiFi', 'Bluetooth', 'MobileBroadband'], !on);
+const afterSwitch = async (p) => { await p; radioCache.at = 0; await network({ fresh: true }); return true; };
+const setWifi = (on) => afterSwitch(setRadio(['WiFi'], on));
+const setAirplane = (on) => afterSwitch(setRadio(['WiFi', 'Bluetooth', 'MobileBroadband'], !on));
 
 /* --------------------------------------------------------------- power */
 function power(action) {

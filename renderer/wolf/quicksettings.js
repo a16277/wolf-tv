@@ -151,7 +151,7 @@ export async function openQuickSettings({ onDev } = {}) {
     return h('div', { class: 'qs-pad' },
       h('span', { class: 'qs-pad-art', html: controllerSvg(kind) }),
       h('span', { class: 'qs-pad-n' }, name || ({ dualsense: 'DualSense', dualshock4: 'DualShock 4', xbox: 'Xbox Controller', switchpro: 'Pro Controller', joycons: 'Joy-Con', wiimote: 'Wii Remote', tv: 'TV Remote', generic: 'Controller' }[kind])),
-      h('span', { class: `qs-bat${pct != null && pct <= 15 ? ' low' : ''}` }, pct == null ? '' : `${bat.charging ? '⚡ ' : ''}${pct}%`));
+      h('span', { class: `qs-bat${pct != null && pct <= 15 ? ' low' : ''}` }, pct == null ? '' : `${pct}%${bat.charging ? ' charging' : ''}`));
   }
 
   function powerBtn(action, ic, label) {
@@ -161,7 +161,10 @@ export async function openQuickSettings({ onDev } = {}) {
     } }, h('span', { html: icon(ic) }), label);
   }
 
-  const timer = setInterval(refresh, 4000);
+  // Only the clock ticks; everything else is read when it opens and after each change
+  // (reading the network on Windows starts system tools: not something to do every few seconds).
+  const tick = () => { clock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+  const timer = setInterval(tick, 10000);
   await refresh();
 }
 

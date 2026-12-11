@@ -37,7 +37,7 @@ button.wf { font: inherit; color: inherit; border: 0; background: none; text-ali
 .wp-sub { font-size: 2.4rem; color: rgba(255, 255, 255, .65); margin-bottom: 2rem; }
 
 /* ------------------------------------------------------- Quick Settings */
-.qs-layer { background: linear-gradient(90deg, rgba(0, 0, 0, .55), rgba(0, 0, 0, .15)); backdrop-filter: blur(1.4rem); }
+.qs-layer { background: linear-gradient(90deg, rgba(0, 0, 0, .7), rgba(0, 0, 0, .25)); }
 .qs-panel { position: absolute; left: 2.4rem; top: 2.4rem; bottom: 2.4rem; width: 62rem; padding: 3.2rem; overflow-y: auto; scrollbar-width: none; border-radius: 1rem;
   background: rgba(32, 35, 46, .66); backdrop-filter: blur(5rem) saturate(1.6); border: 1px solid rgba(255, 255, 255, .14); box-shadow: 0 3rem 8rem rgba(0, 0, 0, .55);
   transform: translateX(-110%); transition: transform .62s var(--w-ease); display: flex; flex-direction: column; gap: 2rem; }
@@ -773,3 +773,11 @@ html { --chrome: 0px !important; }
 .wa-new p { margin: 0 0 .5rem; }
 .wa-layer .wa-bg.soft { filter: blur(4rem) brightness(.45) saturate(1.3); transform: scale(1.2); }
 .wa-shot.loading { background: rgba(255, 255, 255, .06) !important; }
+
+/* Windows / a small graphics chip (wolf.js sets wolf-lite): no frosted glass on Wolf TV's screens.
+   Blurring the whole screen behind a panel is what makes an Intel HD 530 drop frames. */
+body.wolf-lite .wolf-layer, body.wolf-lite .wolf-layer * { backdrop-filter: none !important; }
+body.wolf-lite .page-layer { background: rgba(10, 12, 20, .94); }
+body.wolf-lite .qs-panel, body.wolf-lite .cc-card, body.wolf-lite .tm-menu { background: rgb(30, 33, 44); }
+body.wolf-lite .wolf-confirm, body.wolf-lite .sh-layer, body.wolf-lite .wr-an-layer { background: rgba(0, 0, 0, .8); }
+body.wolf-lite .sw-layer, body.wolf-lite .cc-layer { background: rgba(6, 8, 16, .94); }
