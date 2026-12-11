@@ -250,9 +250,14 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
       return { id: a.id, name: a.name, icon, flatpakId: a.flatpakId };
     });
   });
-  handle('apps:open', (id) => {
+  const appOpened = new Map();
+  handle('apps:open', async (id) => {
     if (win) {
       const name = String(id).replace(/^win-\d+-/, '');
+      const t = appOpened.get(name);
+      if (t && Date.now() - t < 15000) return true;   // (pressed again while it opens)
+      appOpened.set(name, Date.now());
+      if (await winSys.focusIfOpen({ name })) return true;   // already open: to the front
       const a = winSys.startMenuApps().find((x) => x.name === name);
       if (!a) return false;
       winSys.openPath(a.lnk);
@@ -383,9 +388,25 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
       event('players', { id, game: { id: game.id, name: game.name, system: game.system, eyetoy: !!game.eyetoy } });
     });
   }
+  // Pressing a game again (or many times) while it starts never starts a second copy: the
+  // presses all wait for the first start. Freed when the game closes, or after 45 s.
+  const inflight = new Map();   // id -> { at, p }
   const origHandle = ipcMain.handle.bind(ipcMain);
-  ipcMain.handle = (channel, fn) => origHandle(channel, channel !== 'game:launch' ? fn : async (e, id, ...rest) => {
+  ipcMain.handle = (channel, fn) => origHandle(channel, channel !== 'game:launch' ? fn : (e, id, ...rest) => {
+    const cur = inflight.get(id);
+    if (cur && Date.now() - cur.at < 45000) return cur.p;
+    const p = startGame(fn, e, id, rest);
+    inflight.set(id, { at: Date.now(), p });
+    p.catch(() => inflight.delete(id));
+    return p;
+  });
+  async function startGame(fn, e, id, rest) {
     const g = library.find(id);
+    // Windows: an app that's already open (Discord, Spotify…) comes to the front instead.
+    if (win && g && g.exe && /\.exe$/i.test(g.exe)) {
+      const w = (await winSys.windows().catch(() => [])).find((x) => x.exe.toLowerCase() === path.basename(g.exe).toLowerCase());
+      if (w) { winSys.focusPid(w.pid); return { tracked: false, focused: true }; }
+    }
     if (wolfOs && g && g.romFile) {
       let list = null;
       if (g.system === 'wii' || g.system === 'gc') {
@@ -399,7 +420,7 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
     const result = await fn(e, id, ...rest);
     if (g && wolfOs) usage.start(g, { profile, kind: 'game' });   // (the launcher keeps its own tracking too)
     return result;
-  });
+  }
   function prepareEmulator(game, list) {
     if (game.system === 'ps2') {
       roms.configurePcsx2({ eyetoy: !!game.eyetoy });
@@ -411,6 +432,7 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
   /* ------------------------------------------------ hooks from main.js */
   function onSend(channel, payload) {
     if (channel === 'game:running') usage.setMonitorList(payload);
+    if (channel === 'game:exited') inflight.delete(payload && (payload.id || payload));
   }
 
   /* ---------------------------------------------- test data (Developer Mode) */

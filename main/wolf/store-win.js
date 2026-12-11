@@ -246,9 +246,15 @@ function removeWeb(id, onProgress) {
 }
 
 /** Open an installed app. */
+const lastOpen = new Map();
 async function launch(id) {
   const w = WIN[id] || {};
   const apps = readApps();
+  // Pressed again while it opens: nothing more. Already open: to the front, never a second one.
+  const t = lastOpen.get(id);
+  if (t && Date.now() - t < 15000) return true;
+  lastOpen.set(id, Date.now());
+  if (await win.focusIfOpen({ exe: w.exe || null, name: (w.web || (apps[id] && apps[id].url)) ? apps[id] && apps[id].name : null })) return true;
   if (w.fortnite) return win.openPath(`com.epicgames.launcher://apps/${FORTNITE}?action=launch&silent=true`);
   const url = w.web || (apps[id] && apps[id].url);
   if (url) return win.openWebApp(url, { tvAgent: apps[id] && apps[id].tvAgent ? TV_AGENT : null });

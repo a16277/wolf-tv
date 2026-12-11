@@ -124,6 +124,29 @@ async function windows() {
     .map((p) => ({ pid: p.Id, exe: `${p.ProcessName}.exe`, name: (p.Desc || p.ProcessName || '').trim(), title: p.MainWindowTitle || '', path: p.Path || '' }));
 }
 
+/** Bring a program's window to the front (no administrator needed). */
+function focusPid(pid) {
+  return ps(`$w = New-Object -ComObject WScript.Shell; [void]$w.AppActivate(${pid | 0})`, 8000);
+}
+
+/** Bring the window whose title starts with this to the front. */
+function focusTitle(title) {
+  return ps(`$w = New-Object -ComObject WScript.Shell; [void]$w.AppActivate('${String(title).replace(/'/g, "''")}')`, 8000);
+}
+
+/**
+ * Is it open already? Then bring it to the front instead of opening another (true).
+ * exe: its program (Discord.exe), name: words in its window's title (Netflix).
+ */
+async function focusIfOpen({ exe = null, name = null } = {}) {
+  const list = await windows().catch(() => []);
+  const hit = list.find((w) => (exe && w.exe.toLowerCase() === exe.toLowerCase())
+    || (name && w.title.toLowerCase().includes(String(name).toLowerCase())));
+  if (!hit) return false;
+  if (exe && hit.exe.toLowerCase() === exe.toLowerCase()) await focusPid(hit.pid); else await focusTitle(hit.title);
+  return true;
+}
+
 /* ------------------------------------------------------ Start menu apps */
 const START_DIRS = [
   path.join(process.env.ProgramData || 'C:\\ProgramData', 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
@@ -184,4 +207,4 @@ function openPath(target) {
   return shell.openPath(target).then((err) => !err);
 }
 
-module.exports = { IS_WIN, run, ps, psJson, network, setWifi, setAirplane, power, processNames, killImage, killPid, windows, startMenuApps, forgetStartMenu, findShortcut, edgePath, openWebApp, openPath };
+module.exports = { IS_WIN, run, ps, psJson, network, setWifi, setAirplane, power, processNames, killImage, killPid, windows, focusPid, focusTitle, focusIfOpen, startMenuApps, forgetStartMenu, findShortcut, edgePath, openWebApp, openPath };
