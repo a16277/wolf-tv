@@ -813,3 +813,19 @@ body.wolf-lite .aig-inner { animation: aig-fade 3s ease-in-out infinite alternat
 .wd-code b { font-size: 7rem; font-weight: 500; letter-spacing: .1em; font-variant-numeric: tabular-nums; }
 .wd-code span { font-size: 2.1rem; color: var(--text-3, rgba(255, 255, 255, .6)); }
 .wd-cmd { display: block; padding: 1.4rem 2rem; border-radius: .8rem; background: rgba(0, 0, 0, .35); font: 1.8rem ui-monospace, Consolas, monospace; color: #cfe3ff; word-break: break-all; }
+
+/* Wolf Store: brand marks (no App Store icon) sit on a white tile like an app icon; Steam covers fill theirs. */
+.ws-face.appicon img[src*="simpleicons"] { object-fit: contain; padding: 20%; background: #fff; box-sizing: border-box; }
+.ws-face.appicon.cover img { object-position: center 30%; }
+
+/* Personalize inside Settings (renderer/wolf/customize.js) */
+.cu-av-row { display: flex; padding: .6rem 0 .4rem; }
+.cu-av-row .cu-av-big { width: 14rem; height: 14rem; font-size: 6rem; }
+.cu-qr-row { display: flex; align-items: center; gap: 3rem; padding: 1rem 0; }
+.cu-qr-row .cu-qr-img { width: 18rem; height: 18rem; padding: 1.2rem; border-radius: .8rem; background: #fff; flex: none; }
+.cu-qr-row .cu-qr-img svg { width: 100%; height: 100%; display: block; }
+.cu-qr-row b { display: block; font-size: 2.6rem; font-weight: 500; margin-bottom: .8rem; }
+.cu-qr-row span { font-size: 2.1rem; line-height: 1.45; color: var(--text-3, rgba(255, 255, 255, .6)); }
+/* With the Control Center open, the AI's box and logo move up, off its bar. */
+body:has(#overlays > .qm:not(.closing)) #wolf-ai-pill { bottom: 25rem; }
+body:has(#overlays > .qm:not(.closing)) .aig-badge { bottom: 15rem; }

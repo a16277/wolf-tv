@@ -89,73 +89,78 @@ export async function applyBackground(sel = JSON.parse(localStorage.getItem('wol
 function setBg(sel) { localStorage.setItem('wolf.bg', JSON.stringify(sel)); applyBackground(sel); notify('Background changed', '', { icon: 'image' }); }
 
 /* ----------------------------------------------------------------- page */
-export async function openCustomize({ section = null } = {}) {
-  const tv = h('div', { class: 'cu-tv' }, h('div', { class: 'cu-tv-screen' }, h('div', { class: 'cu-tv-glow' })), h('div', { class: 'cu-tv-stand' }));
-  const body = h('div', { class: 'cu-body' });
-  const root = h('div', { class: 'wolf-layer page-layer cu-layer' }, h('div', { class: 'wp-page cu-page' }, h('div', { class: 'cu-hero' }, tv, h('div', {}, h('div', { class: 'wp-title' }, 'Customize your TV'), h('div', { class: 'wp-sub' }, 'Backgrounds, your phone, the intro and more.'))), body));
-  const scr = openScreen(root, { focusFirst: false });
-  sfx.optionsOpen && sfx.optionsOpen();
-  requestAnimationFrame(() => root.classList.add('tv-on'));
+// Personalize is a category of the launcher's own Settings (same look as the PS5's Settings: tabs on the
+// left, rows on the right). settingsSchema.js adds it on Wolf TV and asks here for its tabs.
+let router = null;
+let cache = { uploads: [], phone: null, presence: {}, folders: null, status: {} };
+const view = () => router && router.views && router.views.settings;
+function redraw() { const v = view(); if (v && v.active && v.cat && v.cat.id === 'personalize' && v.mode === 'page') v.renderList(true); }
+async function loadCu() {
+  const [uploads, phone, presence, folders, status] = await Promise.all([
+    wolf.invoke('wolf:bg:list').catch(() => []), wolf.invoke('wolf:phone:urls').catch(() => null), wolf.invoke('wolf:presence:status').catch(() => ({})),
+    wolf.invoke('wolf:roms:folders').catch(() => null), wolf.invoke('wolf:status').catch(() => ({})),
+  ]);
+  cache = { uploads: uploads || [], phone, presence: presence || {}, folders, status: status || {} };
+  redraw();
+}
+const curBg = () => JSON.parse(localStorage.getItem('wolf.bg') || 'null');
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const qr = (svg, title, text) => ({ type: 'block', cls: 'wd-block', html: () => `<div class="cu-qr-row"><div class="cu-qr-img">${svg || ''}</div><div><b>${title}</b><span>${text}</span></div></div>` });
 
-  const sec = (title, ...kids) => h('section', { class: 'cu-sec' }, h('h3', {}, title), ...kids);
-  const current = JSON.parse(localStorage.getItem('wolf.bg') || 'null');
+let sections = null;
+export function customizeSections(r) {
+  router = r || router;
+  if (sections) return sections;
+  sections = [
+    { label: 'Profile Picture', onEnter: loadCu, items: () => [
+      { type: 'block', cls: 'wd-block', html: () => `<div class="cu-av-row">${avatarHtml('cu-av-big')}</div>` },
+      { type: 'action', label: 'Choose Picture', desc: 'Pick one of your pictures, upload one, or send it from your phone.', run: () => openAvatarPicker() },
+    ] },
+    { label: 'Background', onEnter: loadCu, items: () => {
+      const cur = curBg();
+      const items = [{ type: 'radio', label: 'Theme (Default)', get: () => !curBg(), set: () => { localStorage.removeItem('wolf.bg'); applyBackground(null); redraw(); } }];
+      for (const [name, list] of COLLECTIONS) {
+        items.push({ type: 'header', label: name });
+        for (const [n, css] of list) items.push({ type: 'radio', label: n, get: () => same(curBg(), { css }), set: () => { setBg({ css }); redraw(); } });
+      }
+      items.push({ type: 'header', label: 'Yours' });
+      for (const u of cache.uploads) items.push({ type: 'radio', label: u.name, get: () => same(curBg(), { file: u.file }), set: () => { setBg({ file: u.file }); redraw(); } });
+      if (cache.phone) items.push(qr(cache.phone.uploadQr, 'Send from Your Phone', 'Scan with the phone’s camera (same Wi-Fi) and pick a photo or video.'));
+      else items.push({ type: 'note', label: 'Your phone can send backgrounds once Wolf TV runs on the PC.' });
+      void cur;
+      return items;
+    } },
+    { label: 'Phone as Controller', onEnter: loadCu, items: () => (cache.phone
+      ? [qr(cache.phone.remoteQr, 'Scan to Control Wolf TV', 'Choose “TV remote” or “Controller” (PS5 style). Turn the phone sideways for the controller. Same Wi-Fi as the TV.')]
+      : [{ type: 'note', label: 'Available on the TV PC.' }]) },
+    { label: 'Start-Up and Power', items: () => [
+      { type: 'toggle', label: 'Intro', desc: 'The wolf and the controller when Wolf TV starts.', get: () => introEnabled(), set: (v) => localStorage.setItem('wolf.intro', v ? '1' : '0') },
+      { type: 'choice', label: 'Standby', desc: 'Sleeps when nothing is used (never during games, calls or videos).', options: [{ value: '0', label: 'Never' }, { value: '15', label: '15 Minutes' }, { value: '30', label: '30 Minutes' }, { value: '60', label: '1 Hour' }, { value: '120', label: '2 Hours' }],
+        get: () => localStorage.getItem('wolf.standby') || '30', set: (v) => { localStorage.setItem('wolf.standby', v); wolf.invoke('wolf:standby', +v); } },
+    ] },
+    { label: 'Discord Status', onEnter: loadCu, items: () => [
+      { type: 'note', label: cache.presence.configured ? (cache.presence.connected ? 'Discord shows “Using Wolf TV” and what you play.' : 'Set up: it shows while the Discord app is open.') : 'Shows “Using Wolf TV · Playing Roblox” on your Discord profile while Discord is open. Create an app called “Wolf TV” at discord.com/developers and paste its Application ID here.' },
+      { type: 'text', label: 'Application ID', placeholder: true, get: () => localStorage.getItem('wolf.discordId') || '', set: async (v) => { localStorage.setItem('wolf.discordId', String(v || '').trim()); const st = await wolf.invoke('wolf:presence:set', String(v || '').trim()); notify(st && st.configured ? 'Discord status saved' : 'Discord status off', '', { icon: 'discord' }); loadCu(); } },
+    ] },
+    { label: 'Wii and PS2 Games', onEnter: loadCu, items: () => [
+      { type: 'note', label: 'Put copies of your own discs in these folders; they show up in Games with their cover.' },
+      ...((cache.folders && cache.folders.defaults) || []).map((f) => ({ type: 'info', label: { wii: 'Wii', gc: 'GameCube', ps2: 'PS2' }[f.system] || f.system, value: f.dir })),
+      { type: 'info', label: 'PS2 BIOS', value: cache.status.pcsx2Bios ? 'Found' : 'Missing', desc: cache.status.pcsx2Bios ? '' : 'PS2 games need the BIOS from your own PS2 (PCSX2’s “bios” folder).' },
+    ] },
+    { label: 'Camera and Activity', items: () => [
+      { type: 'action', label: 'Test Camera', run: () => openCameraTest() },
+      { type: 'action', label: 'Play Time This Week', run: () => openPlaytime() },
+      ...(wrappedSeason() ? [{ type: 'action', label: `Your ${wrappedSeason()} in Review`, run: () => openWrapped() }] : []),
+    ] },
+  ];
+  on('settings', redraw);
+  return sections;
+}
 
-  body.append(avatarSection(sec));
-
-  // Backgrounds
-  const uploads = await wolf.invoke('wolf:bg:list').catch(() => []);
-  const phone = await wolf.invoke('wolf:phone:urls').catch(() => null);
-  const swatch = (name, sel, style) => h('button', { class: `wf cu-sw${current && JSON.stringify(current) === JSON.stringify(sel) ? ' on' : ''}`, onclick: (e) => { body.querySelectorAll('.cu-sw.on').forEach((x) => x.classList.remove('on')); e.currentTarget.classList.add('on'); setBg(sel); } },
-    h('span', { class: 'cu-sw-img', style }), h('span', { class: 'cu-sw-n' }, name));
-  body.append(sec('Background',
-    h('div', { class: 'cu-row' }, h('button', { class: `wf cu-sw${!current ? ' on' : ''}`, onclick: () => { localStorage.removeItem('wolf.bg'); applyBackground(null); notify('Back to the theme background', '', { icon: 'image' }); } }, h('span', { class: 'cu-sw-img theme', html: icon('sparkle') }), h('span', { class: 'cu-sw-n' }, 'Theme (default)'))),
-    ...COLLECTIONS.map(([name, list]) => h('div', { class: 'cu-coll' }, h('div', { class: 'cu-coll-n' }, name), h('div', { class: 'cu-row' }, ...list.map(([n, css]) => swatch(n, { css }, { background: css }))))),
-    h('div', { class: 'cu-coll' }, h('div', { class: 'cu-coll-n' }, 'Yours'), h('div', { class: 'cu-row' },
-      ...uploads.map((u) => swatch(u.name, { file: u.file }, { background: u.video ? '#222' : '#333' })),
-      phone ? h('div', { class: 'wf cu-qr', 'data-copy': phone.upload }, h('div', { class: 'cu-qr-img', html: phone.uploadQr }), h('div', {}, h('b', {}, 'Send from your phone'), h('span', {}, 'Scan with the phone camera (same Wi-Fi) and pick a photo or video'))) : h('div', { class: 'cu-note' }, 'Your phone can send backgrounds once Wolf TV runs on the PC.')))));
-  // fill upload previews
-  for (const [k, u] of uploads.entries()) {
-    if (u.video) continue;
-    wolf.invoke('wolf:bg:read', u.file).then((r) => { if (!r) return; const el = body.querySelectorAll('.cu-coll:last-of-type .cu-sw .cu-sw-img')[k]; if (el) el.style.background = `center/cover url(${URL.createObjectURL(new Blob([r.data], { type: r.type }))})`; }).catch(() => {});
-  }
-
-  // Phone as a controller
-  body.append(sec('Your phone as a controller',
-    phone ? h('div', { class: 'cu-row' }, h('div', { class: 'wf cu-qr big', 'data-copy': phone.remote }, h('div', { class: 'cu-qr-img', html: phone.remoteQr }),
-      h('div', {}, h('b', {}, 'Scan to control Wolf TV'), h('span', {}, 'Choose "TV remote" or "Controller" (PS5 style). It goes full screen; turn the phone sideways for the controller. Same Wi-Fi as the TV.')))) : h('div', { class: 'cu-note' }, 'Available on the TV PC.')));
-
-  // Options
-  const toggle = (label, desc, get, set) => {
-    const el = h('button', { class: 'wf cu-opt', onclick: () => { set(!get()); el.classList.toggle('on', get()); el.querySelector('.cu-opt-v').textContent = get() ? 'On' : 'Off'; sfx[get() ? 'toggleOn' : 'toggleOff']?.call(sfx); } },
-      h('span', { class: 'cu-opt-t' }, h('b', {}, label), h('span', {}, desc)), h('span', { class: 'cu-opt-v' }, get() ? 'On' : 'Off'));
-    el.classList.toggle('on', get());
-    return el;
-  };
-  const choice = (label, desc, options, get, set) => {
-    const el = h('button', { class: 'wf cu-opt', onclick: () => { const i = options.findIndex(([v]) => v === get()); const n = options[(i + 1) % options.length]; set(n[0]); el.querySelector('.cu-opt-v').textContent = n[1]; } },
-      h('span', { class: 'cu-opt-t' }, h('b', {}, label), h('span', {}, desc)), h('span', { class: 'cu-opt-v' }, (options.find(([v]) => v === get()) || options[0])[1]));
-    return el;
-  };
-  const presence = await wolf.invoke('wolf:presence:status').catch(() => ({}));
-  const idBox = h('input', { class: 'cu-input', placeholder: 'Discord Application ID', value: localStorage.getItem('wolf.discordId') || '' });
-  body.append(sec('Start-up and power',
-    toggle('Intro', 'The wolf and the controller when Wolf TV starts', () => introEnabled(), (v) => localStorage.setItem('wolf.intro', v ? '1' : '0')),
-    choice('Standby', 'Sleep when nothing is used (not during games, calls or videos)', [['0', 'Never'], ['15', '15 min'], ['30', '30 min'], ['60', '1 hour'], ['120', '2 hours']],
-      () => localStorage.getItem('wolf.standby') || '30', (v) => { localStorage.setItem('wolf.standby', v); wolf.invoke('wolf:standby', +v); })));
-  body.append(sec('Discord status',
-    h('div', { class: 'cu-note' }, presence.configured ? (presence.connected ? 'Discord shows "Using Wolf TV" and what you play.' : 'Set up: it shows while the Discord app is open.') : 'Shows "Using Wolf TV · Playing Roblox" on your Discord profile, only while Discord is open. Create an app called "Wolf TV" at discord.com/developers, copy its Application ID and paste it here (or type it from your phone).'),
-    h('div', { class: 'cu-row' }, h('label', { class: 'wf cu-field', onclick: () => idBox.focus() }, idBox), h('button', { class: 'wf wbtn', onclick: async () => { localStorage.setItem('wolf.discordId', idBox.value.trim()); const st = await wolf.invoke('wolf:presence:set', idBox.value.trim()); notify(st.configured ? 'Discord status saved' : 'Discord status off', '', { icon: 'discord' }); } }, 'Save'))));
-  const folders = await wolf.invoke('wolf:roms:folders').catch(() => null);
-  const status = await wolf.invoke('wolf:status').catch(() => ({}));
-  body.append(sec('Wii and PS2 games',
-    h('div', { class: 'cu-note', 'data-copy': folders ? folders.defaults.map((f) => f.dir).join('\n') : '' }, 'Put copies of your own discs in these folders; they show up in Games with their cover, like any game:'),
-    h('div', { class: 'cu-folders' }, ...(folders ? folders.defaults : []).map((f) => h('div', { class: 'wf cu-folder', 'data-copy': f.dir }, h('span', { html: icon('folder') }), h('b', {}, { wii: 'Wii', gc: 'GameCube', ps2: 'PS2' }[f.system]), h('code', {}, f.dir)))),
-    h('div', { class: `cu-note ${status.pcsx2Bios ? '' : 'warn'}` }, status.pcsx2Bios ? 'PS2 BIOS found.' : 'PS2 games also need the BIOS from your own PS2 console (PCSX2\'s "bios" folder). Wii and GameCube games need nothing else.')));
-  body.append(sec('Camera',
-    h('div', { class: 'cu-row' }, h('button', { class: 'wf wbtn', onclick: () => openCameraTest() }, h('span', { html: icon('camera') }), 'Test camera'))));
-  body.append(sec('Your activity',
-    h('div', { class: 'cu-row' }, h('button', { class: 'wf wbtn', onclick: () => openPlaytime() }, h('span', { html: icon('clock') }), 'Play time this week'),
-      wrappedSeason() ? h('button', { class: 'wf wbtn primary', onclick: () => openWrapped() }, h('span', { html: icon('sparkle') }), `See your ${wrappedSeason()}`) : null)));
-  scr.refocus();
-  if (section) { const el = [...body.querySelectorAll('h3')].find((x) => x.textContent === section); if (el) el.scrollIntoView(); }
+/** Open Personalize (Settings › Personalize). */
+export function openCustomize({ section = null } = {}) {
+  const r = router || (window.wolfTV && window.wolfTV.router);
+  if (!r) return;
+  router = r;
+  r.open('settings', { category: 'personalize', ...(section ? { section } : {}) });
 }

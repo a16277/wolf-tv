@@ -32,6 +32,15 @@ const ICONS = {
   signal: 'Purple211/v4/99/1b/fa/991bfad8-b33e-f009-4044-abf152b63705/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-0-85-220.png/512x512bb.jpg',
 };
 
+// Brand marks for what has no App Store icon (Simple Icons, in the page's allowed pictures).
+const SI = (slug) => `https://cdn.simpleicons.org/${slug}`;
+// Steam games: their pictures from Steam's own CDN (tall cover as the icon, the wide hero on their page).
+const STEAM_ART = 'https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps';
+const STEAM = (list, extra = {}) => list.map(([appid, name, blurb]) => ({
+  id: `steam:${appid}`, name, tab: 'games', steam: appid, blurb, cover: true,
+  icon: `${STEAM_ART}/${appid}/library_600x900.jpg`, hero: `${STEAM_ART}/${appid}/library_hero.jpg`, ...extra,
+}));
+
 export const CATALOG = [
   // ---- Games
   { id: 'org.vinegarhq.Sober', name: 'Roblox', tab: 'games', video: 'sme76WoJ_-U', icon: IC('roblox'), appstore: 431946152,
@@ -74,6 +83,65 @@ export const CATALOG = [
   { id: 'web:instagram', name: 'Instagram', tab: 'apps', url: 'https://www.instagram.com', icon: IC('instagram'), appstore: 389801252, blurb: 'Photos, Reels and Stories.' },
   { id: 'org.telegram.desktop', name: 'Telegram', tab: 'apps', icon: IC('telegram'), appstore: 686449807, blurb: 'Fast, simple messaging.' },
   { id: 'org.signal.Signal', name: 'Signal', tab: 'apps', icon: IC('signal'), appstore: 874139669, blurb: 'Private messaging.' },
+  // ---- More to watch (apps and sites)
+  { id: 'web:appletv', name: 'Apple TV', tab: 'watch', url: 'https://tv.apple.com', appstore: 1174078549, blurb: 'Apple TV+ series and films.' },
+  { id: 'web:plutotv', name: 'Pluto TV', tab: 'watch', url: 'https://pluto.tv', appstore: 751712884, blurb: 'Free live TV channels and films.' },
+  { id: 'web:rtpplay', name: 'RTP Play', tab: 'watch', url: 'https://www.rtp.pt/play', icon: SI('rtp'), blurb: 'RTP\'s channels, live and on demand.' },
+  { id: 'org.videolan.VLC', name: 'VLC', tab: 'watch', appstore: 650377962, blurb: 'Plays every video and music file.' },
+  { id: 'tv.plex.PlexHTPC', name: 'Plex', tab: 'watch', appstore: 383457673, blurb: 'Your films and series, and free ones, made for the TV.' },
+  { id: 'tv.kodi.Kodi', name: 'Kodi', tab: 'watch', blurb: 'A media centre for your films, series and music.' },
+  { id: 'com.stremio.Stremio', name: 'Stremio', tab: 'watch', blurb: 'Films and series from your add-ons, in one place.' },
+  // ---- Game stores and launchers (Windows)
+  { id: 'win:ea', name: 'EA app', tab: 'games', icon: SI('ea'), blurb: 'EA SPORTS FC, Battlefield, The Sims, Apex Legends and more.' },
+  { id: 'win:ubisoft', name: 'Ubisoft Connect', tab: 'games', icon: SI('ubisoft'), blurb: 'Assassin\'s Creed, Rainbow Six Siege, The Crew and more.' },
+  { id: 'win:battlenet', name: 'Battle.net', tab: 'games', icon: SI('battledotnet'), blurb: 'Call of Duty, Overwatch 2, Diablo and World of Warcraft.' },
+  { id: 'win:gog', name: 'GOG GALAXY', tab: 'games', icon: SI('gogdotcom'), blurb: 'Your GOG games, without DRM.' },
+  { id: 'win:valorant', name: 'VALORANT', tab: 'games', icon: SI('valorant'), blurb: 'Riot\'s 5v5 tactical shooter. Free.' },
+  { id: 'win:lol', name: 'League of Legends', tab: 'games', icon: SI('leagueoflegends'), blurb: 'The world\'s most played MOBA. Free.' },
+  // ---- Free on Steam (Steam installs them; they show on Home with their Steam pictures)
+  ...STEAM([
+    [730, 'Counter-Strike 2', 'The world\'s favourite tactical shooter. Free.'],
+    [2767030, 'Marvel Rivals', 'Heroes and villains in 6v6 team battles. Free.'],
+    [1172470, 'Apex Legends', 'Squad battle royale with Legends and their powers. Free.'],
+    [570, 'Dota 2', 'The MOBA with every hero free.'],
+    [230410, 'Warframe', 'Space ninjas, co-op missions and loot. Free.'],
+    [2357570, 'Overwatch 2', 'Team-based hero shooter. Free.'],
+    [1085660, 'Destiny 2', 'Sci-fi shooter with raids and friends. Free.'],
+    [2073850, 'THE FINALS', 'A game show where the whole arena can be destroyed. Free.'],
+    [578080, 'PUBG: BATTLEGROUNDS', 'The original battle royale. Free.'],
+    [1240440, 'Halo Infinite', 'Halo multiplayer. Free.'],
+    [236390, 'War Thunder', 'Planes, tanks and ships in huge battles. Free.'],
+    [1097150, 'Fall Guys', 'Wobbly party game show for up to 60. Free.'],
+    [1677740, 'Stumble Guys', 'Knockout party races. Free.'],
+    [291550, 'Brawlhalla', 'Platform fighter for up to 8 players. Free.'],
+    [440, 'Team Fortress 2', 'Valve\'s classic team shooter. Free.'],
+    [238960, 'Path of Exile', 'Dark action RPG. Free.'],
+  ]),
+  // ---- Bestsellers on Steam (bought on Steam)
+  ...STEAM([
+    [271590, 'Grand Theft Auto V', 'Los Santos, story mode and GTA Online.'],
+    [3241660, 'R.E.P.O.', 'Co-op horror: find valuables and get out alive.'],
+    [1966720, 'Lethal Company', 'Co-op horror scavenging with friends.'],
+    [945360, 'Among Us', 'Find the impostor.'],
+    [252490, 'Rust', 'Survive, build and raid.'],
+    [1245620, 'ELDEN RING', 'The award-winning open-world adventure.'],
+    [1551360, 'Forza Horizon 5', 'Open-world racing across Mexico.'],
+    [227300, 'Euro Truck Simulator 2', 'Drive trucks across Europe.'],
+    [105600, 'Terraria', 'Dig, fight, explore and build.'],
+    [413150, 'Stardew Valley', 'A farm, a town and friends to make.'],
+    [367520, 'Hollow Knight', 'A hand-drawn adventure in a ruined kingdom.'],
+  ], { paid: true }),
+  // ---- More apps
+  { id: 'com.parsecgaming.parsec', name: 'Parsec', tab: 'apps', blurb: 'Play your PC games from another computer, or with friends.' },
+  { id: 'com.moonlight_stream.Moonlight', name: 'Moonlight', tab: 'apps', blurb: 'Stream games from a gaming PC to the TV.' },
+  { id: 'com.obsproject.Studio', name: 'OBS Studio', tab: 'apps', blurb: 'Record and stream your games.' },
+  { id: 'com.google.Chrome', name: 'Google Chrome', tab: 'apps', appstore: 535886823, blurb: 'Google\'s web browser.' },
+  { id: 'org.mozilla.firefox', name: 'Firefox', tab: 'apps', appstore: 989804926, blurb: 'A fast, private browser.' },
+  { id: 'us.zoom.Zoom', name: 'Zoom', tab: 'apps', appstore: 546505307, blurb: 'Video calls on the big screen.' },
+  { id: 'org.libretro.RetroArch', name: 'RetroArch', tab: 'games', blurb: 'Classic consoles in one app.' },
+  { id: 'org.ppsspp.PPSSPP', name: 'PPSSPP', tab: 'games', blurb: 'PSP games on your TV.' },
+  { id: 'net.pcsx2.PCSX2', name: 'PCSX2', tab: 'games', blurb: 'PlayStation 2 games on your TV.' },
+  { id: 'web:geforcenow', name: 'GeForce NOW', tab: 'games', url: 'https://play.geforcenow.com', icon: SI('nvidia'), cloud: true, blurb: 'Your Steam and Epic games streamed from NVIDIA\'s servers.' },
 ];
 
 export const BY_ID = new Map(CATALOG.map((e) => [e.id, e]));
@@ -86,11 +154,16 @@ export const FEATURED = ['org.vinegarhq.Sober', 'web:fortnite', 'com.mojang.Mine
 
 /** Discover's shelves: [title, ids or a filter]. */
 export const DISCOVER = [
-  ['Most popular', ['org.vinegarhq.Sober', 'com.mojang.Minecraft', 'web:fortnite', 'com.discordapp.Discord', 'web:youtube', 'web:netflix', 'com.spotify.Client', 'web:tiktok', 'com.rtosta.zapzap', 'sh.ppy.osu']],
+  ['Most popular', ['org.vinegarhq.Sober', 'com.mojang.Minecraft', 'web:fortnite', 'steam:730', 'steam:2767030', 'win:valorant', 'com.discordapp.Discord', 'web:youtube', 'web:netflix', 'com.spotify.Client', 'steam:271590', 'win:lol', 'web:tiktok', 'com.rtosta.zapzap']],
   ['Watch and listen', (e) => e.tab === 'watch'],
-  ['Free games', (e) => e.tab === 'games' && !e.cloud && !['org.vinegarhq.Sober', 'com.mojang.Minecraft', 'com.heroicgameslauncher.hgl'].includes(e.id)],
+  ['Free games', (e) => e.tab === 'games' && !e.cloud && !e.steam && !e.id.startsWith('win:') && !['org.vinegarhq.Sober', 'com.mojang.Minecraft', 'com.heroicgameslauncher.hgl', 'org.libretro.RetroArch', 'net.pcsx2.PCSX2', 'org.ppsspp.PPSSPP'].includes(e.id)],
   ['Chat and friends', (e) => e.tab === 'apps'],
   ['Play from the cloud', (e) => e.cloud],
+  ['Free on Steam', (e) => e.steam && !e.paid],
+  ['Bestsellers on Steam', (e) => e.steam && e.paid],
+  ['Game stores', (e) => e.id.startsWith('win:')],
+  ['Emulators', ['org.libretro.RetroArch', 'net.pcsx2.PCSX2', 'org.ppsspp.PPSSPP']],
+  ['Useful apps', ['com.parsecgaming.parsec', 'com.moonlight_stream.Moonlight', 'com.obsproject.Studio', 'com.google.Chrome', 'org.mozilla.firefox', 'us.zoom.Zoom']],
 ];
 
 /**
@@ -101,7 +174,7 @@ export function useWindowsCatalog(ids) {
   const ok = new Set(ids || []);
   for (let i = CATALOG.length - 1; i >= 0; i--) {
     const e = CATALOG[i];
-    if (!ok.has(e.id) && !(e.id.startsWith('web:') && e.url)) { CATALOG.splice(i, 1); BY_ID.delete(e.id); }
+    if (!ok.has(e.id) && !(e.id.startsWith('web:') && e.url) && !e.steam) { CATALOG.splice(i, 1); BY_ID.delete(e.id); }
   }
   const fn = BY_ID.get('web:fortnite');
   if (fn) Object.assign(fn, {
@@ -113,4 +186,10 @@ export function useWindowsCatalog(ids) {
   if (wa) wa.blurb = 'WhatsApp Web, full screen on your TV.';
   for (const d of DISCOVER) if (Array.isArray(d[1])) d[1] = d[1].filter((id) => BY_ID.has(id));
   for (let i = FEATURED.length - 1; i >= 0; i--) if (!BY_ID.has(FEATURED[i])) FEATURED.splice(i, 1);
+}
+
+/** Linux (Bazzite): no Windows-only entries (game stores, Steam games through Windows' Steam). */
+export function useLinuxCatalog() {
+  for (let i = CATALOG.length - 1; i >= 0; i--) if (/^(win|steam):/.test(CATALOG[i].id)) { BY_ID.delete(CATALOG[i].id); CATALOG.splice(i, 1); }
+  for (const d of DISCOVER) if (Array.isArray(d[1])) d[1] = d[1].filter((id) => BY_ID.has(id));
 }

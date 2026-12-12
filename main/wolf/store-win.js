@@ -35,9 +35,30 @@ const WIN = {
   'org.telegram.desktop': { winget: 'Telegram.TelegramDesktop', lnk: /^telegram/i, exe: 'Telegram.exe' },
   'org.signal.Signal': { winget: 'OpenWhisperSystems.Signal', lnk: /^signal$/i, exe: 'Signal.exe' },
   'com.valvesoftware.Steam': { winget: 'Valve.Steam', lnk: /^steam$/i, exe: 'steam.exe' },
-  // Every other "web:" entry is a site and works as it is.
+  // Game stores and launchers (no Flathub version: their pictures come from the store's own list)
+  'win:ea': { winget: 'ElectronicArts.EADesktop', lnk: /^EA( app)?$/i, exe: 'EADesktop.exe' },
+  'win:ubisoft': { winget: 'Ubisoft.Connect', lnk: /^Ubisoft Connect$/i, exe: 'upc.exe' },
+  'win:battlenet': { winget: 'Blizzard.BattleNet', lnk: /^Battle\.net$/i, exe: 'Battle.net.exe' },
+  'win:gog': { winget: 'GOG.Galaxy', lnk: /^GOG GALAXY$/i, exe: 'GalaxyClient.exe' },
+  'win:valorant': { winget: 'RiotGames.Valorant.EU', lnk: /^VALORANT$/i, exe: 'VALORANT.exe' },
+  'win:lol': { winget: 'RiotGames.LeagueOfLegends.EUW', lnk: /^League of Legends$/i, exe: 'LeagueClient.exe' },
+  // Apps (their Flathub ids, so the pictures and texts come from Flathub)
+  'org.videolan.VLC': { winget: 'VideoLAN.VLC', lnk: /^VLC media player$/i, exe: 'vlc.exe' },
+  'tv.kodi.Kodi': { winget: 'XBMCFoundation.Kodi', lnk: /^Kodi$/i, exe: 'kodi.exe' },
+  'tv.plex.PlexHTPC': { winget: 'Plex.PlexHTPC', lnk: /^Plex HTPC$/i, exe: 'Plex HTPC.exe' },
+  'com.stremio.Stremio': { winget: 'Stremio.Stremio', lnk: /^Stremio/i, exe: 'stremio.exe' },
+  'com.parsecgaming.parsec': { winget: 'Parsec.Parsec', lnk: /^Parsec$/i, exe: 'parsecd.exe' },
+  'com.moonlight_stream.Moonlight': { winget: 'MoonlightGameStreamingProject.Moonlight', lnk: /^Moonlight/i, exe: 'Moonlight.exe' },
+  'com.obsproject.Studio': { winget: 'OBSProject.OBSStudio', lnk: /^OBS Studio/i, exe: 'obs64.exe' },
+  'com.google.Chrome': { winget: 'Google.Chrome', lnk: /^Google Chrome$/i, exe: 'chrome.exe' },
+  'org.mozilla.firefox': { winget: 'Mozilla.Firefox', lnk: /^Firefox$/i, exe: 'firefox.exe' },
+  'us.zoom.Zoom': { winget: 'Zoom.Zoom', lnk: /^Zoom( Workplace)?$/i, exe: 'Zoom.exe' },
+  'org.libretro.RetroArch': { winget: 'Libretro.RetroArch', lnk: /^RetroArch/i, exe: 'retroarch.exe' },
+  'org.ppsspp.PPSSPP': { winget: 'PPSSPPTeam.PPSSPP', lnk: /^PPSSPP/i, exe: 'PPSSPPWindows64.exe' },
+  'net.pcsx2.PCSX2': { winget: 'PCSX2Team.PCSX2', lnk: /^PCSX2/i, exe: 'pcsx2-qt.exe' },
+  // Every other "web:" entry is a site and works as it is; "steam:<appid>" is a Steam game (see below).
 };
-const supported = (id) => !!WIN[id] || String(id).startsWith('web:');
+const supported = (id) => !!WIN[id] || /^(web|steam):/.test(String(id));
 const FORTNITE = 'fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite';
 const TV_AGENT = 'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) Version/6.5 TV Safari/537.36';
 
@@ -127,6 +148,25 @@ function fortniteInstalled() {
   } catch { return false; }
 }
 
+/* --------------------------------------------------------------- Steam */
+// "steam:<appid>" entries are installed, opened and removed by Steam itself (it's on every Wolf TV);
+// the launcher's own scan then puts the game on Home with its Steam pictures.
+const STEAM_ROOT = path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Steam');
+let steamDirsCache = { at: 0, dirs: [] };
+function steamLibraries() {
+  if (Date.now() - steamDirsCache.at < 60000) return steamDirsCache.dirs;
+  const dirs = [path.join(STEAM_ROOT, 'steamapps')];
+  try {
+    const vdf = fs.readFileSync(path.join(STEAM_ROOT, 'steamapps', 'libraryfolders.vdf'), 'utf8');
+    for (const m of vdf.matchAll(/"path"\s+"([^"]+)"/g)) dirs.push(path.join(m[1].replace(/\\\\/g, '\\'), 'steamapps'));
+  } catch {}
+  steamDirsCache = { at: Date.now(), dirs: [...new Set(dirs)] };
+  return steamDirsCache.dirs;
+}
+const steamId = (id) => (/^steam:(\d+)$/.exec(String(id)) || [])[1] || null;
+function steamInstalled(appid) { return steamLibraries().some((d) => fs.existsSync(path.join(d, `appmanifest_${appid}.acf`))); }
+const steamGames = new Set();   // the steam: ids the store asked about (to list as installed)
+
 /** Ids (the store's) of what's installed: straight away, from the last list (refreshed behind, every 2 min at most). */
 async function installed() {
   if (Date.now() - (state.at || 0) > 120000) refreshInstalled();
@@ -141,6 +181,10 @@ async function installed() {
     if (w.winget && (have.has(w.winget.toLowerCase()) || (w.lnk && inMenu(w.lnk)))) out.push(id);
   }
   for (const id of Object.keys(apps)) if (id.startsWith('web:') && !WIN[id] && !out.includes(id)) out.push(id);
+  if (!steamGames.size) {   // (the store's own list names its Steam games)
+    try { for (const m of fs.readFileSync(path.join(__dirname, '..', '..', 'renderer', 'wolf', 'catalog.js'), 'utf8').matchAll(/id:\s*'(steam:\d+)'/g)) steamGames.add(m[1]); } catch {}
+  }
+  for (const id of steamGames) if (steamInstalled(steamId(id))) out.push(id);
   if (apps['web:xcloud'] && !out.includes('web:xcloud')) out.push('web:xcloud');
   lastInstalled = out;
   return out;
@@ -178,6 +222,14 @@ const jobs = new Map();
 
 /** Install / update / remove one app, with progress (onProgress({ id, kind, pct, done, error })). */
 function job(kind, id, onProgress, entry) {
+  const appid = steamId(id);
+  if (appid) {
+    // Steam's own install / remove dialog (on the TV, full screen); it downloads the game itself.
+    steamGames.add(id);
+    win.openPath(kind === 'uninstall' ? `steam://uninstall/${appid}` : entry && entry.paid && !steamInstalled(appid) ? `steam://store/${appid}` : `steam://install/${appid}`);
+    onProgress({ id, kind, pct: 100, done: true });
+    return Promise.resolve(true);
+  }
   const w = WIN[id];
   if (w && w.web) return Promise.resolve(kind === 'uninstall' ? removeWeb(id, onProgress) : kind === 'install' ? installWeb({ ...(entry || {}), id }, onProgress) : false);
   if (!w || !w.winget || jobs.has(id)) return Promise.resolve(false);
@@ -248,6 +300,8 @@ function removeWeb(id, onProgress) {
 /** Open an installed app. */
 const lastOpen = new Map();
 async function launch(id) {
+  const appid = steamId(id);
+  if (appid) return win.openPath(`steam://rungameid/${appid}`);
   const w = WIN[id] || {};
   const apps = readApps();
   // Pressed again while it opens: nothing more. Already open: to the front, never a second one.
@@ -315,7 +369,7 @@ async function libraryEntries() {
   const apps = readApps();
   const out = [];
   for (const [id, a] of Object.entries(apps)) {
-    if (!have.has(id) || id === 'web:fortnite') continue;   // (Fortnite comes in with the Epic games)
+    if (!have.has(id) || id === 'web:fortnite' || steamId(id)) continue;   // (Fortnite comes in with the Epic games, Steam games with Steam's)
     const w = WIN[id] || {};
     const url = w.web || a.url;
     let launch = null;
@@ -352,4 +406,6 @@ async function libraryEntries() {
   return out.filter((g) => g.category !== 'app');
 }
 
-module.exports = { setOnChange, refreshInstalled, checkUpdates, WIN, supported, installed, installedSync, updates, job, installWeb, removeWeb, launch, libraryEntries, jobs };
+function knowSteam(ids) { for (const id of ids || []) if (steamId(id)) steamGames.add(id); return true; }
+
+module.exports = { knowSteam, setOnChange, refreshInstalled, checkUpdates, WIN, supported, installed, installedSync, updates, job, installWeb, removeWeb, launch, libraryEntries, jobs };

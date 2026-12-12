@@ -9,7 +9,7 @@
 
 import { h, openScreen, icon, sfx, wolf, notify } from './ui.js';
 import { storeBag } from './logo.js';
-import { CATALOG, BY_ID, FEATURED, DISCOVER, BUILT_IN, useWindowsCatalog } from './catalog.js';
+import { CATALOG, BY_ID, FEATURED, DISCOVER, BUILT_IN, useWindowsCatalog, useLinuxCatalog } from './catalog.js';
 import { playVideo as play } from './player.js';
 
 const playVideo = (id, vid) => play(vid, { title: nameOf(id), subtitle: 'Trailer', image: (BY_ID.get(id) || {}).icon || null });
@@ -21,7 +21,7 @@ const info = new Map(); // id -> Promise<details>
 function details(id) {
   if (!info.has(id)) {
     const e = BY_ID.get(id);
-    info.set(id, id.startsWith('web:')
+    info.set(id, /^(web|win|steam):/.test(id)
       ? Promise.resolve({ id, name: e.name, summary: e.blurb, icon: e.icon, developer: '', screenshots: [], blocks: [] })
       : wolf.invoke('wolf:store:app', id).catch(() => null));
   }
@@ -73,9 +73,9 @@ async function install(id) {
   if (jobs.has(id)) return;
   const e = BY_ID.get(id) || {};
   jobs.set(id, { kind: 'install', pct: 0 }); changed(id);
-  notify('Downloading', `${nameOf(id)} is installing. You can keep using Wolf TV.`, { icon: 'download', image: await iconOf(id).catch(() => null) });
+  notify(e.steam ? 'Steam' : 'Downloading', e.steam ? (e.paid ? `Steam opens ${nameOf(id)}'s page to buy it.` : `Steam opens to install ${nameOf(id)}.`) : `${nameOf(id)} is installing. You can keep using Wolf TV.`, { icon: 'download', image: await iconOf(id).catch(() => null) });
   const d = await details(id).catch(() => null);
-  wolf.invoke('wolf:store:install', id, { name: nameOf(id), url: e.url || null, tab: e.tab || (d && (d.categories || []).includes('Game') ? 'games' : null), icon: e.icon || (d && d.icon) || null, tvAgent: !!e.tvAgent, art: e.video ? `https://i.ytimg.com/vi/${e.video}/maxresdefault.jpg` : d && d.screenshots && d.screenshots[0] });
+  wolf.invoke('wolf:store:install', id, { name: nameOf(id), url: e.url || null, tab: e.tab || (d && (d.categories || []).includes('Game') ? 'games' : null), icon: e.icon || (d && d.icon) || null, tvAgent: !!e.tvAgent, paid: !!e.paid, art: e.video ? `https://i.ytimg.com/vi/${e.video}/maxresdefault.jpg` : d && d.screenshots && d.screenshots[0] });
 }
 function update(id) {
   if (jobs.has(id)) return;
@@ -144,7 +144,10 @@ function face(id, big = false) {
   });
   (e && e.icon ? show(e.icon, true) : Promise.resolve(false))
     .then((ok) => ok || details(id).then((d) => d && d.icon && show(d.icon, false)))
+    // (No icon of its own and none on Flathub: its App Store icon)
+    .then((ok) => ok || (e && e.appstore ? wolf.invoke('wolf:store:appstore', e.appstore).then((a) => a && a.icon && show(a.icon, true)) : false))
     .catch(() => {});
+  if (e && e.cover) el.classList.add('cover');
   return el;
 }
 
@@ -213,6 +216,7 @@ export async function openWolfStore(opts = {}) {
 }
 async function openStore({ tab = 'discover' } = {}) {
   if (WINDOWS) await (winReady = winReady || wolf.invoke('wolf:store:supported').then(useWindowsCatalog).catch(() => {}));
+  else if (!winReady) { winReady = true; useLinuxCatalog(); }
   // The store opens straight away; what's installed / has updates fills in when it's known.
   refresh().then(() => changed('*'));
   const body = h('div', { class: 'ws-body' });
@@ -421,8 +425,8 @@ async function openApp(id) {
   const sizes = as && as.screenshots.length ? as.shotSizes : [];
   // The banner: the trailer's picture, else the first wide picture.
   const wide = null;
-  const hero = e.video ? `https://i.ytimg.com/vi/${e.video}/maxresdefault.jpg` : wide || pics[0] || '';
-  bg.classList.toggle('soft', !e.video && !wide);
+  const hero = e.video ? `https://i.ytimg.com/vi/${e.video}/maxresdefault.jpg` : e.hero || wide || pics[0] || '';
+  bg.classList.toggle('soft', !e.video && !e.hero && !wide);
   if (hero) setBg(bg, hero).then((ok) => { if (!ok && pics[0] && pics[0] !== hero) setBg(bg, pics[0]); });
   const add = (k, v) => v && chips.append(h('span', { class: 'wa-chip' }, h('b', {}, k), v));
   if (as) {

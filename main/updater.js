@@ -331,7 +331,7 @@ Updater.prototype.installWolf = function installWolf(quit, q) {
     `Start-Transcript -Path ${q(log)} -Force | Out-Null`,
     `function Step($p, $t) { Set-Content -LiteralPath ${q(prog)} -Value "$p|$t" -Encoding UTF8 }`,
     `Step 2 'Preparing the update'`,
-    `Start-Process powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',${q(path.join(root, 'update-splash.ps1'))}`,
+    `Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',${q(path.join(root, 'update-splash.ps1'))}`,
     `try {`,
     `  Wait-Process -Id ${process.pid} -Timeout 60 -ErrorAction SilentlyContinue`,
     `  Get-Process -Name ${q(exeName.replace(/\.exe$/i, ''))} -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue`,
@@ -375,7 +375,8 @@ Updater.prototype.installWolf = function installWolf(quit, q) {
   }
   // Started by Windows (WMI), outside Wolf TV's own group of processes, so it outlives Wolf TV.
   const cmd = `powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${updatePs}"`;
-  const starter = `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = ${q(cmd)} }; exit [int]$r.ReturnValue`;
+  // ShowWindow 0: the installer's console never shows, not even for a moment.
+  const starter = `$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }; $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = ${q(cmd)}; ProcessStartupInformation = $si }; exit [int]$r.ReturnValue`;
   const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const enc = Buffer.from(starter, 'utf16le').toString('base64');
   require('child_process').execFile(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc], { windowsHide: true, timeout: 30000 }, (err) => {

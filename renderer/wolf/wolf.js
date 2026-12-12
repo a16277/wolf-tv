@@ -11,7 +11,7 @@ import { initPlayers } from './players.js';
 import { initAiPill, openDevMode, currentFps, devSections } from './devmode.js';
 import { initCopyPaste, typeFromPhone } from './share.js';
 import { maybeAnnounceWrapped } from './playtime.js';
-import { applyBackground, openCustomize } from './customize.js';
+import { applyBackground, openCustomize, customizeSections } from './customize.js';
 import { openApps } from './apps.js';
 import { openWolfStore, STORE_SVG, loadPic } from './store.js';
 import { watchSwitcherButton, openSwitcher } from './switcher.js';
@@ -172,8 +172,9 @@ async function start() {
 
   maybeAnnounceWrapped();
   // For the Control Center (quickmenu.js), the AI's ui_open tool (main/wolf/mcp.js) and tests.
-  window.wolfTV = { quick, openApps, openCustomize, openDevMode, openSwitcher, networkPanel, wrappedSeason, devSections, open: openByName };
+  window.wolfTV = { quick, openApps, openCustomize, openDevMode, openSwitcher, networkPanel, wrappedSeason, devSections, customizeSections, router, open: openByName };
   devSections(router);
+  customizeSections(router);
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

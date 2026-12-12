@@ -79,6 +79,7 @@ async function appstore(id) {
     developer: r.sellerName || r.artistName || '',
     age: r.contentAdvisoryRating || '',
     genre: r.primaryGenreName || '',
+    icon: r.artworkUrl512 || r.artworkUrl100 || '',
   };
   appCache.set(id, { at: Date.now(), data });
   return data;

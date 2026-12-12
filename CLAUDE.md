@@ -152,6 +152,12 @@ He chose **Windows 11** (Fortnite works; the launcher was made for Windows). The
   workers off when `window.wolf.platform === 'win32'`. His Santa hat photo (transparent, rotated 14 degrees so the brim is
   level, 650 px) is at `%APPDATA%\PS5 Game Launcher\santa-hat.png` on the TV; CSS `wolf-hat-photo` places it.
   With the AI glow on, CPU went from ~45 % to ~17 % (light glow).
+- **2.2.3:** Wolf Store on Windows has ~50 more entries: `win:` launchers (EA, Ubisoft, Battle.net, GOG, VALORANT, LoL by
+  winget, icons from cdn.simpleicons.org), Flathub-id apps mapped to winget (VLC, Kodi, Plex HTPC, Stremio, Parsec,
+  Moonlight, OBS, Chrome, Firefox, Zoom, RetroArch, PPSSPP, PCSX2), more sites, and `steam:<appid>` games (installed /
+  bought / opened / removed through steam:// links; installed = appmanifest in a Steam library; pictures from Steam's CDN).
+  Customize is now Settings › Personalize (`customizeSections` in customize.js). Welcome screen says "Welcome Back to
+  PsWolf" (the user's wish). The installer and its splash start hidden (Win32_ProcessStartup ShowWindow 0).
 - **Still open:** the animated Home background's cost on this iGPU (measure with ui_eval toggling `background`).
 
 ## Status
