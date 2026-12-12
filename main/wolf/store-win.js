@@ -263,6 +263,52 @@ async function launch(id) {
   return false;
 }
 
+/* ---------------------------------------------------------- pictures */
+// The store's own list (renderer/wolf/catalog.js): each app's real icon (as on phones), its
+// trailer and its App Store id. Read as text: it's the screen's file, not a module here.
+let catalogInfo = null;
+function catalog() {
+  if (catalogInfo) return catalogInfo;
+  catalogInfo = new Map();
+  try {
+    const src = fs.readFileSync(path.join(__dirname, '..', '..', 'renderer', 'wolf', 'catalog.js'), 'utf8');
+    const icons = {};
+    for (const m of src.matchAll(/^\s*(\w+):\s*'([^']+\.(?:jpg|png))',?\s*$/gm)) icons[m[1]] = m[2];
+    for (const part of src.split(/\{\s*id:\s*'/).slice(1)) {
+      const id = part.slice(0, part.indexOf("'"));
+      const body = part.slice(0, part.search(/\n\s*\{\s*id:|\n\];/) > 0 ? part.search(/\n\s*\{\s*id:|\n\];/) : 2000);
+      const ic = /icon:\s*IC\('(\w+)'\)/.exec(body);
+      const video = /video:\s*'([\w-]+)'/.exec(body);
+      const appstore = /appstore:\s*(\d+)/.exec(body);
+      catalogInfo.set(id, {
+        icon: ic && icons[ic[1]] ? `https://is1-ssl.mzstatic.com/image/thumb/${icons[ic[1]]}`.replace(/\/\d+x\d+bb\.jpg$/, '/1024x1024bb.jpg') : null,
+        video: video ? video[1] : null,
+        appstore: appstore ? appstore[1] : null,
+      });
+    }
+  } catch (e) { console.warn('[wolf store] catalog', e.message); }
+  return catalogInfo;
+}
+
+/** The pictures for an app's tile and its Home background: its own, never a guess by name. */
+async function artFor(id, a) {
+  const c = catalog().get(id) || {};
+  const square = [c.icon].filter(Boolean);
+  const wide = [];
+  if (c.video) wide.push(`https://i.ytimg.com/vi/${c.video}/maxresdefault.jpg`, `https://i.ytimg.com/vi/${c.video}/hqdefault.jpg`);
+  if (c.appstore) {
+    try {
+      const r = await fetch(`https://itunes.apple.com/lookup?id=${c.appstore}&country=us&entity=software`, { signal: AbortSignal.timeout(10000) });
+      const d = r.ok ? await r.json() : null;
+      const it = d && d.results && d.results[0];
+      const shots = it ? [...(it.appletvScreenshotUrls || []), ...(it.ipadScreenshotUrls || []), ...(it.screenshotUrls || [])] : [];
+      for (const u of shots.slice(0, 3)) wide.push(String(u).replace(/\/\d+x\d+bb\.(png|jpg|jpeg)$/i, '/1920x0w.jpg'));
+    } catch {}
+  }
+  if (!square.length && a && a.icon && /^https:/.test(a.icon)) square.push(a.icon);
+  return { grid: square, capsule: [], hero: wide, banner: wide.slice(0, 1), logo: [] };
+}
+
 /** For the library (Home / Game Library / Media): what was installed from the store. */
 async function libraryEntries() {
   const have = new Set(await installed().catch(() => []));
@@ -283,8 +329,17 @@ async function libraryEntries() {
       if (!lnk) continue;
       launch = { type: 'shell', target: lnk.lnk };
     }
+    // Its own pictures, worked out once and kept with the record.
+    if (!a.art || a.artV !== 1) {
+      a.art = await artFor(id, a).catch(() => null);
+      a.artV = 1;
+      const all = readApps();
+      if (all[id]) { all[id].art = a.art; all[id].artV = 1; writeApps(all); }
+    }
     out.push({
       id: `wolfstore-${id.replace(/[^\w.-]/g, '_')}`,
+      noSteamMatch: true,
+      wolfArt: a.art && (a.art.grid.length || a.art.hero.length) ? a.art : undefined,
       name: a.name,
       source: 'linux',   // (the library's rule for Wolf TV entries: kept while the scan still finds them)
       category: a.tab === 'games' ? 'game' : a.tab === 'watch' ? 'media' : 'app',

@@ -32,6 +32,9 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
   // On Linux the in-game overlay window can't sit over a full-screen game (Wayland):
   // the PS button brings Wolf TV to the front instead (its Quick Settings can close the game).
   if (linux && S.wolfOverlayChecked !== true) { S.overlay = false; S.wolfOverlayChecked = true; settings.saveSoon(); }
+  // Wolf TV is the whole screen: it never minimizes or closes when a game starts (the game opens on
+  // top of it, and behind is always Wolf TV, never Windows), and comes back when the game closes.
+  if (wolfOs && (S.onLaunch !== 'stay' || S.restoreOnExit === false)) { S.onLaunch = 'stay'; S.restoreOnExit = true; settings.saveSoon(); }
 
   /* --------------------------------------------------------- presence + usage */
   const presence = new Presence();
@@ -176,7 +179,43 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
   // the one chosen is copied into the launcher's own avatars folder (app://avatar/...).
   const AV_IMG = /\.(png|jpe?g|webp|gif|svg)$/i;
   const inLib = (file) => { const f = path.resolve(avatarLib, String(file)); return f.startsWith(avatarLib + path.sep) && AV_IMG.test(f) ? f : null; };
-  handle('avatar:library', () => {
+  // A gallery to choose from straight away: avatars downloaded once from DiceBear (free avatar
+  // collections, free to use; see CREDITS.txt in the folder). Your own pictures go next to them.
+  const AV_STYLES = ['adventurer', 'lorelei', 'notionists', 'avataaars', 'micah', 'pixel-art', 'bottts-neutral', 'personas'];
+  const AV_SEEDS = ['Wolf', 'Nova', 'Blaze', 'Luna', 'Atlas', 'Kai'];
+  const AV_BG = ['b6e3f4', 'c0aede', 'd1d4f9', 'ffd5dc', 'ffdfbf', '1f2a44'];
+  let avatarsBusy = null, avatarsTried = 0;
+  function ensureAvatars() {
+    if (avatarsBusy) return avatarsBusy;
+    if (Date.now() - avatarsTried < 10 * 60000) return Promise.resolve();   // (no internet: try again later)
+    avatarsTried = Date.now();
+    avatarsBusy = (async () => {
+      try { fs.mkdirSync(avatarLib, { recursive: true }); } catch {}
+      if (fs.existsSync(path.join(avatarLib, 'CREDITS.txt'))) { avatarsTried = Infinity; return; }
+      let got = 0, n = 0;
+      for (const style of AV_STYLES) {
+        for (const [k, seed] of AV_SEEDS.entries()) {
+          n++;
+          const file = path.join(avatarLib, `${String(n).padStart(2, '0')} ${style} ${seed}.png`);
+          if (fs.existsSync(file)) { got++; continue; }
+          try {
+            const r = await fetch(`https://api.dicebear.com/9.x/${style}/png?seed=${seed}&size=512&backgroundColor=${AV_BG[k]}`, { signal: AbortSignal.timeout(15000) });
+            if (!r.ok || !/image\/png/.test(r.headers.get('content-type') || '')) continue;
+            fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+            got++;
+          } catch {}
+        }
+      }
+      if (got >= AV_STYLES.length * AV_SEEDS.length * 0.8) {
+        fs.writeFileSync(path.join(avatarLib, 'CREDITS.txt'), 'Avatars downloaded from DiceBear (https://www.dicebear.com). Each style has its own free licence:\nhttps://www.dicebear.com/licenses/\n');
+      }
+      sys.log('info', 'avatars', `Avatar gallery: ${got} pictures`);
+    })().finally(() => { avatarsBusy = null; });
+    return avatarsBusy;
+  }
+  if (wolfOs) setTimeout(() => ensureAvatars().catch(() => {}), 20000).unref();
+  handle('avatar:library', async () => {
+    await Promise.race([ensureAvatars().catch(() => {}), new Promise((r) => setTimeout(r, 12000))]);
     try { fs.mkdirSync(avatarLib, { recursive: true }); } catch {}
     let list = [];
     try { list = fs.readdirSync(avatarLib).filter((n) => AV_IMG.test(n) && !n.startsWith('.')).sort((x, y) => x.localeCompare(y, undefined, { numeric: true })); } catch {}

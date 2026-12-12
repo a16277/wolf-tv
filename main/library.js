@@ -223,6 +223,13 @@ class Library {
         // Arguments the user set for a shortcut/.exe game win over the shortcut's own.
         if (ownArgs !== null && g.launch && g.launch.type === 'exe') g.launch = { ...g.launch, args: ownArgs };
         if (!g.nameLocked && !g.meta?.title) g.name = r.name;
+        // (Wolf TV: apps from Wolf Store bring their own pictures; a wrong guess by name, like
+        // Minecraft Dungeons for Minecraft, is dropped and the pictures fetched again)
+        if (r.wolfArt) {
+          const changed = JSON.stringify(g.wolfArt || null) !== JSON.stringify(r.wolfArt) || (g.steamAppId && !g.customArt);
+          g.wolfArt = r.wolfArt;
+          if (changed && !g.customArt) { g.steamAppId = null; g.matchedName = null; g.noSteamMatch = true; g.metaStatus = 'pending'; g.art = {}; }
+        }
         if (!g.steamAppId && r.steamAppId && !g.noSteamMatch) {
           g.steamAppId = r.steamAppId;
           g.metaStatus = 'pending';
@@ -380,7 +387,8 @@ class Library {
         nin = await emulators.nintendoLookup(g, meta.scoreMatch);
       } catch {}
     }
-    const ninArt = nin ? emulators.nintendoCandidates(nin) : g.discId ? require('./wolf/roms').discArt(g.discId) : null;   // (Wolf TV: Wii / GameCube covers by disc id)
+    // (Wolf TV: Wii / GameCube covers by disc id; Wolf Store apps' own pictures)
+    const ninArt = nin ? emulators.nintendoCandidates(nin) : g.discId ? require('./wolf/roms').discArt(g.discId) : g.wolfArt || null;
     let sg = null;
     const sgKey = sgdb.keyFor(s.sgdbKey);
     if (sgKey) {

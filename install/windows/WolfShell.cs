@@ -10,14 +10,42 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 static class WolfShell
 {
     const string ExeName = "PS5 Game Launcher";
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
+
+    // Windows' taskbar must never show over the TV. It appears when something starts Explorer
+    // (explorer.exe thinks it's the shell); it's closed again unless a folder window is open
+    // (someone is copying files, e.g. for an update).
+    static void WatchTaskbar()
+    {
+        int seen = 0;
+        while (true)
+        {
+            Thread.Sleep(2000);
+            try
+            {
+                bool bar = FindWindow("Shell_TrayWnd", null) != IntPtr.Zero;
+                bool folder = FindWindow("CabinetWClass", null) != IntPtr.Zero;
+                seen = bar && !folder ? seen + 1 : 0;
+                if (seen >= 2)
+                {
+                    foreach (var p in Process.GetProcessesByName("explorer")) try { p.Kill(); } catch { }
+                    seen = 0;
+                }
+            }
+            catch { }
+        }
+    }
+
     static void Main()
     {
+        new Thread(WatchTaskbar) { IsBackground = true }.Start();
         string dir = AppDomain.CurrentDomain.BaseDirectory;
         string exe = Path.Combine(dir, "app", ExeName + ".exe");
         var closes = new List<DateTime>();
