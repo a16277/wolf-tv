@@ -67,7 +67,7 @@ function xmas() {
   document.body.classList.toggle('wolf-xmas', on);
   if (on && !document.body.style.getPropertyValue('--wolf-hat')) {
     const img = new Image();
-    img.onload = () => document.body.style.setProperty('--wolf-hat', `url("${img.src}")`);   // (full address: a var()'s url is read from wolf.css's folder)
+    img.onload = () => { document.body.style.setProperty('--wolf-hat', `url("${img.src}")`); document.body.classList.toggle('wolf-hat-photo', img.src !== HAT_SVG); };   // (full address: a var()'s url is read from wolf.css's folder)
     img.onerror = () => document.body.style.setProperty('--wolf-hat', `url("${HAT_SVG}")`);
     // Your own picture in Wolf TV's data folder first (santa-hat.png), then renderer/wolf/local/, then our drawing.
     wolf.invoke('wolf:hat').catch(() => null).then((own) => { img.src = own || new URL('wolf/local/santa-hat.png', location.href).href; });

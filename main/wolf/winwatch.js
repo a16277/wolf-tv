@@ -93,14 +93,14 @@ let restarts = 0;
 /** Start the watcher (once). log(text) gets what it did. */
 function start(log = () => {}) {
   if (child || process.platform !== 'win32') return;
-  const script = `$ErrorActionPreference = 'Stop'\nAdd-Type -TypeDefinition @'\n${CS}\n'@\n[WolfWin]::Run(${process.pid})`;
+  const script = `$ErrorActionPreference = 'Stop'\n$ProgressPreference = 'SilentlyContinue'\nAdd-Type -TypeDefinition @'\n${CS}\n'@\n[WolfWin]::Run(${process.pid})`;
   const enc = Buffer.from(script, 'utf16le').toString('base64');
   const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   try {
     child = spawn(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', enc], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (e) { log('warn', `window watcher: ${e.message}`); return; }
   child.stdout.on('data', (d) => String(d).split(/\r?\n/).filter(Boolean).forEach((l) => log('info', l)));
-  child.stderr.on('data', (d) => log('warn', `window watcher: ${String(d).trim().slice(0, 300)}`));
+  child.stderr.on('data', (d) => { const t = String(d).trim(); if (t && !/^#< CLIXML|<Objs /.test(t)) log('warn', `window watcher: ${t.slice(0, 300)}`); });
   child.on('exit', (code) => {
     child = null;
     // Closed by something else while Wolf TV runs: started again in a moment.

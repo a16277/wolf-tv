@@ -147,8 +147,12 @@ He chose **Windows 11** (Fortnite works; the launcher was made for Windows). The
   flag. Now `update.ps1` is written to C:\WolfTV and started through WMI (Win32_Process.Create), unpacks with tar.exe,
   and `update-splash.ps1` (WinForms) shows a PS5-style "Installing Update" screen with a progress bar (tested on the TV).
   PowerShell gotcha: `[Math]::Min(1, $double)` picks the Int32 overload (0) — use 1.0.
-- **Still open:** Minecraft's tile on Home shows white (its grid.jpg on disk is fine: check with `ui_eval` why the tile's
-  canvas stays blank); the animated Home background's cost on this iGPU (measure with ui_eval toggling `background`).
+- **2.2.2:** the white Minecraft tile: worker-made bitmaps shown in a 'bitmaprenderer' canvas come out white on the
+  HD 530 (proved live: the same picture through <img> + 2D canvas shows). `renderer/js/ui/pictures.js` turns the
+  workers off when `window.wolf.platform === 'win32'`. His Santa hat photo (transparent, rotated 14 degrees so the brim is
+  level, 650 px) is at `%APPDATA%\PS5 Game Launcher\santa-hat.png` on the TV; CSS `wolf-hat-photo` places it.
+  With the AI glow on, CPU went from ~45 % to ~17 % (light glow).
+- **Still open:** the animated Home background's cost on this iGPU (measure with ui_eval toggling `background`).
 
 ## Status
 All 13 requested features are built and were tested in a virtual screen (Xvfb + Electron), packaged AppImage included.

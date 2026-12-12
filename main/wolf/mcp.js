@@ -279,7 +279,7 @@ class McpServer {
           const w = ctx.getWin();
           if (!w || w.isDestroyed()) return textResult('Wolf TV has no window.', true);
           if (!(await this.gate('AI wants to change the interface', String(code).slice(0, 300), true))) return textResult('Refused on the TV.', true);
-          const wrapped = `(async () => { const __r = await (async () => (${code}))(); try { return JSON.stringify(__r, null, 1); } catch { return String(__r); } })()`;
+          const wrapped = `(async () => { let __r; try { __r = await (async () => (${code}))(); } catch (e) { return 'Error: ' + (e && e.stack || e); } try { const j = JSON.stringify(__r, null, 1); return j === undefined ? String(__r) : j; } catch { return String(__r); } })()`;
           try {
             const r = await Promise.race([w.webContents.executeJavaScript(wrapped, true), new Promise((_, rej) => setTimeout(() => rej(new Error('Timed out after 20 s')), 20000))]);
             return textResult(r === undefined ? 'undefined' : String(r).slice(0, 100000));

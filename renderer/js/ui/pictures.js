@@ -6,7 +6,10 @@
 // "parks" on disk when unused: scrolling the library through 59 games' art
 // then waited on that, up to 1.2 s (debug mode trace, parkable_image.cc).
 
-const ok = typeof Worker === 'function' && typeof OffscreenCanvas === 'function';
+// (Wolf TV on Windows: off. On the TV PC's Intel HD 530 a bitmap made in a worker and handed to a
+// 'bitmaprenderer' canvas shows white: Minecraft's tile was a white square, Home's art sometimes white too.
+// The <img> / 2D-canvas way below draws them right, tested on the TV.)
+const ok = typeof Worker === 'function' && typeof OffscreenCanvas === 'function' && !(window.wolf && window.wolf.platform === 'win32');
 // A few workers, so a row of tiles fills in together.
 const POOL = Math.max(1, Math.min(3, Math.floor((navigator.hardwareConcurrency || 4) / 4)));
 const workers = []; // { w, job }

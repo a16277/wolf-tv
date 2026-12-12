@@ -792,6 +792,9 @@ body.wolf-xmas .avatar::after {
   background: var(--wolf-hat) center / contain no-repeat;
   filter: drop-shadow(0 .15em .25em rgba(0, 0, 0, .35));
 }
+/* His own picture (santa-hat.png in Wolf TV's data folder, brim level, pompom hanging left): the brim
+   covers the top fifth of the picture, edge to edge, and the pompom hangs off the left side. */
+body.wolf-xmas.wolf-hat-photo .avatar::after { left: -36%; top: -50%; width: 137%; height: 86%; background-position: left top; background-size: 100% 100%; }
 
 /* The AI's light round the TV, light version (wolf-lite: Windows / small Intel graphics). The full one
    redraws a spinning gradient, a blur and a breathing shadow over the whole screen every frame (a third
