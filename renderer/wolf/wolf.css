@@ -650,6 +650,8 @@ body.wolf-has-bg #bg-canvas { opacity: 0 !important; }
 
 /* Profile picture picker */
 .av-page { padding-top: 6rem; }
+body.wolf-xmas .av-page { padding-top: 15rem; }   /* (room for the Santa hat inside the window: it clips what sticks out) */
+body.wolf-xmas .av-me-wrap { padding-left: 6rem; }
 .av-top { display: flex; align-items: center; justify-content: space-between; gap: 4rem; margin-bottom: 3rem; }
 .av-me-wrap { display: flex; align-items: center; gap: 3rem; }
 .av-me .avatar.av-big { width: 18rem; height: 18rem; font-size: 8rem; }
