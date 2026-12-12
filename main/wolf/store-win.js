@@ -16,7 +16,7 @@ const win = require('./win');
 //   web      on Windows it's a site instead
 const WIN = {
   'org.vinegarhq.Sober': { winget: 'Roblox.Roblox', lnk: /^Roblox Player$/i, exe: 'RobloxPlayerBeta.exe' },
-  'com.mojang.Minecraft': { winget: 'Mojang.MinecraftLauncher', lnk: /^Minecraft( Launcher)?$/i, exe: 'Minecraft.exe' },
+  'com.mojang.Minecraft': { winget: 'Mojang.MinecraftLauncher', lnk: /^Minecraft( Launcher)?$/i, exe: 'MinecraftLauncher.exe' },
   'web:fortnite': { fortnite: true, winget: 'EpicGames.EpicGamesLauncher' },
   'web:xcloud': {},
   'sh.ppy.osu': { winget: 'ppy.osu', lnk: /^osu!?(lazer)?$/i, exe: 'osu!.exe' },

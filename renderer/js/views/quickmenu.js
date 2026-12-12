@@ -287,7 +287,8 @@ export class QuickMenu {
       { id: 'display', icon: 'display', label: 'Screen', panel: () => this.displayPanel() },
       // (Wolf TV: its own screens in the same bar)
       ...(window.wolfTV ? [
-        { id: 'wolf-network', icon: 'wifi', label: 'Wi-Fi and More', run: () => (close(), window.wolfTV.quick()) },
+        { id: 'wolf-network', icon: 'wifi', label: 'Network', panel: () => window.wolfTV.networkPanel({ close, repaint: () => this.panelIs('wolf-network') && this.panel.nav.els.forEach((el) => this.renderRow(el)), rebuild: () => this.panelIs('wolf-network') && this.rebuildPanel() }) },
+        { id: 'wolf-open', icon: 'layout', label: 'Open Apps', run: () => (close(), window.wolfTV.openSwitcher()) },
         { id: 'wolf-apps', icon: 'grid', label: 'Apps', run: () => (close(), window.wolfTV.openApps()) },
         { id: 'wolf-customize', icon: 'palette', label: 'Personalize', run: () => (close(), window.wolfTV.openCustomize()) },
       ] : []),

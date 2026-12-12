@@ -242,8 +242,9 @@ body.wolf-dnd #toasts { display: none !important; }
 .dv-btns i { width: 4rem; height: 4rem; border-radius: 1rem; display: grid; place-items: center; font-style: normal; font-size: 1.6rem; background: rgba(255, 255, 255, .08); }
 .dv-btns i.on { background: var(--w-blue); }
 .dv-axes { font: 1.8rem ui-monospace, monospace; color: rgba(255, 255, 255, .7); }
-#wolf-ai-pill { position: fixed; top: 2rem; left: 50%; z-index: 490; display: flex; align-items: center; gap: 1.2rem; padding: .9rem .9rem .9rem 2rem; border-radius: .8rem; background: rgba(20, 24, 32, .85); backdrop-filter: blur(2rem); border: 1px solid rgba(48, 209, 88, .45); font: 500 1.9rem var(--font); color: #fff; transform: translate(-50%, -200%); transition: transform .6s var(--w-ease); }
-#wolf-ai-pill.on { transform: translate(-50%, 0); }
+/* The "AI connected" box: bottom-right, above the AI's logo (never in the middle of the screen). */
+#wolf-ai-pill { position: fixed; right: 4.4rem; bottom: 12.4rem; z-index: 10002; display: flex; align-items: center; gap: 1.2rem; padding: .7rem .7rem .7rem 1.6rem; border-radius: .8rem; background: rgba(20, 24, 32, .88); border: 1px solid rgba(255, 255, 255, .12); font: 500 1.7rem var(--font); color: #fff; opacity: 0; transform: translateY(1.5rem); pointer-events: none; transition: transform .6s var(--w-ease), opacity .4s; }
+#wolf-ai-pill.on { opacity: 1; transform: none; pointer-events: auto; }
 #wolf-ai-pill .dot { width: 1.2rem; height: 1.2rem; border-radius: 50%; background: var(--w-green); box-shadow: 0 0 1rem var(--w-green); animation: w-breathe 1.4s infinite; }
 #wolf-ai-pill button { font: inherit; border: 0; padding: .8rem 1.8rem; border-radius: .8rem; background: rgba(255, 69, 58, .25); color: #ffb3ad; cursor: pointer; }
 
@@ -469,7 +470,7 @@ body.wolf-has-bg #bg-canvas { opacity: 0 !important; }
 .ai-ic.gemini { animation: aig-pulse 1.8s ease-in-out infinite; }
 @keyframes aig-pulse { 50% { transform: scale(.78) rotate(45deg); } }
 .ai-ic.other { animation: aig-turn 1.1s linear infinite; }
-body:has(.wr-layer.open) #wolf-ai-pill { top: 7rem; }
+
 
 /* Customize › Profile picture */
 .cu-av-wrap { display: flex; gap: 3rem; align-items: flex-start; }
@@ -791,3 +792,21 @@ body.wolf-xmas .avatar::after {
   background: var(--wolf-hat) center / contain no-repeat;
   filter: drop-shadow(0 .15em .25em rgba(0, 0, 0, .35));
 }
+
+/* The AI's light round the TV, light version (wolf-lite: Windows / small Intel graphics). The full one
+   redraws a spinning gradient, a blur and a breathing shadow over the whole screen every frame (a third
+   of this PC's processor); here the same colours are drawn once and only fade in and out. */
+body.wolf-lite .aig-edge { animation: aig-fade 2.4s ease-in-out infinite alternate; filter: none; will-change: opacity;
+  background: linear-gradient(135deg, var(--ai), var(--ai2) 35%, transparent 50%, var(--ai) 65%, var(--ai2)); }
+body.wolf-lite #wolf-ai-glow.busy .aig-edge { animation-duration: 1.4s; }
+body.wolf-lite .aig-inner { animation: aig-fade 3s ease-in-out infinite alternate; will-change: opacity; box-shadow: inset 0 0 6rem 1rem color-mix(in srgb, var(--ai) 45%, transparent); }
+@keyframes aig-fade { from { opacity: .35; } to { opacity: 1; } }
+
+/* Developer Mode inside Settings (renderer/wolf/devmode.js): logs, the pairing code and the command. */
+.set-block.wd-block { padding: .4rem 2.6rem 1.4rem; }
+.wd-pre { margin: 0; max-height: 46rem; overflow: hidden; padding: 1.8rem 2.2rem; border-radius: .8rem; background: rgba(0, 0, 0, .35); font: 1.7rem/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; color: rgba(255, 255, 255, .8); }
+.wd-pre.err { color: #ffb3ad; max-height: 24rem; }
+.wd-code { display: flex; align-items: baseline; gap: 2.4rem; }
+.wd-code b { font-size: 7rem; font-weight: 500; letter-spacing: .1em; font-variant-numeric: tabular-nums; }
+.wd-code span { font-size: 2.1rem; color: var(--text-3, rgba(255, 255, 255, .6)); }
+.wd-cmd { display: block; padding: 1.4rem 2rem; border-radius: .8rem; background: rgba(0, 0, 0, .35); font: 1.8rem ui-monospace, Consolas, monospace; color: #cfe3ff; word-break: break-all; }

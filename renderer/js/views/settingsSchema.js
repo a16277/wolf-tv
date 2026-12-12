@@ -1452,7 +1452,17 @@ export function buildSchema(router) {
   // Video, Accessories, Saved Data and Game/App Settings, Notifications,
   // Captures and Broadcasts). The launcher's own go where they fit: Bluetooth
   // with Accessories, Library and Home Screen in the games' place, About last.
-  const order = ['guide', 'users', 'system', 'storage', 'sound', 'screen', 'accessories', 'bluetooth', 'library', 'home', 'notifications', 'captures', 'about'];
+  // (Wolf TV: Developer Mode, its tabs from renderer/wolf/devmode.js)
+  if (window.wolf) {
+    cats.push({
+      id: 'developer',
+      label: 'Developer Mode',
+      icon: 'settings',
+      desc: 'System state, Connect AI, logs and services',
+      get sections() { return (window.wolfTV && window.wolfTV.devSections && window.wolfTV.devSections(router)) || [{ label: 'Overview', items: () => [{ type: 'note', label: 'Starting…' }] }]; },
+    });
+  }
+  const order = ['guide', 'users', 'system', 'storage', 'sound', 'screen', 'accessories', 'bluetooth', 'library', 'home', 'notifications', 'captures', 'developer', 'about'];
   return order.map((id) => cats.find((c) => c.id === id)).filter(Boolean);
 }
 

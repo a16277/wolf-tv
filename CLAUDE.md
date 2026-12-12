@@ -126,6 +126,25 @@ He chose **Windows 11** (Fortnite works; the launcher was made for Windows). The
 - **Never run on real Windows yet.** Tested here: Linux still boots, the Windows store logic with a fake winget,
   PowerShell parse checks.
 
+
+## Session of 12 Dec 2026 (first look at the real PC, Windows 11) — 2.2.0
+- **Reaching the PC from the Mac:** the PC gets internet from his phone over USB (address 10.x), so the Mac (192.168.1.x)
+  can't call it. What works: a relay on the Mac (scratch `relay.js`, port 8790) and, on the PC, Task Manager › Run new task ›
+  `powershell` › `irm http://<mac-ip>:8790/go | iex` (a hidden PowerShell that polls the Mac and forwards MCP calls to
+  `127.0.0.1:8770/mcp/<code>`). The TV still asks "Allow" for the connection.
+- Measured on the PC: idle, the GPU process takes ~15 % of the CPU; with the AI glow on ~35 % (spinning conic gradient +
+  blur + breathing shadow redrawn every frame). Store pictures load fine (internet and clock OK).
+- **2.2.0:** `main/wolf/winwatch.js` (console mode only): every app/game window with Windows' frame becomes borderless
+  full screen (tested live with Minecraft Launcher), the taskbar is hidden at once. Control Center: "Wi-Fi and More" is now
+  a real card "Network" (`renderer/wolf/ccnetwork.js`, same rows as Sound/Screen) + "Open Apps" (the switcher: close
+  anything, never stuck in an app; Esc stays the game's). Developer Mode is a category of the launcher's own Settings
+  (`devmode.js` gives the tabs; `settingsSchema.js` adds it when `window.wolf`). English forced (`i18n.js` setLanguage:
+  'auto' -> 'en' on Wolf TV; the old one-time switch had failed and left `language: auto`). AI box moved bottom-right;
+  light AI glow on wolf-lite. New MCP tools: `ui_press`, `ui_state`, `ui_open`, `ui_eval`. Minecraft's program is
+  `MinecraftLauncher.exe`. Santa hat: new drawing; his own picture wins if it's `<userData>/santa-hat.png` (not in git).
+- **Still open:** Minecraft's tile on Home shows white (its grid.jpg on disk is fine: check with `ui_eval` why the tile's
+  canvas stays blank); the animated Home background's cost on this iGPU (measure with ui_eval toggling `background`).
+
 ## Status
 All 13 requested features are built and were tested in a virtual screen (Xvfb + Electron), packaged AppImage included.
 See `install/PLANO.md` for the table, what is limited, and what won't be done (MEO box, real Roblox VR, etc.).

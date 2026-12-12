@@ -23,6 +23,7 @@ let lang = 'en';
 
 /** Pick the language from the setting ('auto' follows Windows). */
 export function setLanguage(value) {
+  if (window.wolf && (!value || value === 'auto')) value = 'en'; // (Wolf TV: English unless a language was picked)
   let code = value && value !== 'auto' ? value : (navigator.language || 'en').slice(0, 2).toLowerCase();
   if (code !== 'en' && !TABLES[code]) code = 'en';
   lang = code;

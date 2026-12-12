@@ -36,6 +36,12 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
   // top of it, and behind is always Wolf TV, never Windows), and comes back when the game closes.
   if (wolfOs && (S.onLaunch !== 'stay' || S.restoreOnExit === false)) { S.onLaunch = 'stay'; S.restoreOnExit = true; settings.saveSoon(); }
 
+  // Windows console mode (WolfShell.exe next to the app): apps and games fill the screen without
+  // Windows' frame, and Windows' taskbar never shows (main/wolf/winwatch.js).
+  if (win && (fs.existsSync(path.resolve(path.dirname(process.execPath), '..', 'WolfShell.exe')) || process.env.WOLF_WINWATCH === '1')) {
+    require('./winwatch').start((level, text) => sys.log(level, 'windows', text));
+  }
+
   /* --------------------------------------------------------- presence + usage */
   const presence = new Presence();
   presence.setClientId(S.wolfDiscordId || '');
@@ -140,6 +146,14 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
   const handle = (ch, fn) => ipcMain.handle(`wolf:${ch}`, (_e, ...a) => fn(...a));
 
   handle('status', status);
+  // December's Santa hat: a picture of your own (not in the repository) in Wolf TV's data folder.
+  handle('hat', () => {
+    for (const f of ['santa-hat.png', 'santa-hat.webp']) {
+      const p = path.join(dataDir, f);
+      try { if (fs.existsSync(p)) return `data:image/${f.endsWith('png') ? 'png' : 'webp'};base64,${fs.readFileSync(p).toString('base64')}`; } catch {}
+    }
+    return null;
+  });
   handle('network', () => sys.network());
   handle('wifi', (on) => sys.setWifi(on));
   handle('airplane', (on) => sys.setAirplane(on));

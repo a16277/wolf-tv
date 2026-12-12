@@ -8,13 +8,16 @@ import { activeProfileId } from '../js/profiles.js';
 import { openQuickSettings, isQuickOpen, restoreDisplay } from './quicksettings.js';
 import { initConnectScreen } from './connect.js';
 import { initPlayers } from './players.js';
-import { initAiPill, openDevMode, currentFps } from './devmode.js';
+import { initAiPill, openDevMode, currentFps, devSections } from './devmode.js';
 import { initCopyPaste, typeFromPhone } from './share.js';
 import { maybeAnnounceWrapped } from './playtime.js';
 import { applyBackground, openCustomize } from './customize.js';
 import { openApps } from './apps.js';
 import { openWolfStore, STORE_SVG, loadPic } from './store.js';
-import { watchSwitcherButton } from './switcher.js';
+import { watchSwitcherButton, openSwitcher } from './switcher.js';
+import { networkPanel } from './ccnetwork.js';
+import { wrappedSeason, openPlaytime } from './playtime.js';
+import { router } from '../js/app.js';
 import { openAvatarPicker } from './avatars.js';
 
 // Settings › Profile and the welcome screen's "Choose Picture…" open Wolf TV's picture picker.
@@ -30,10 +33,35 @@ import { cameraState } from './camera.js';
 import { initAiGlow } from './aiglow.js';
 
 const devOpen = () => openDevMode();
+
+/** Open a screen by name (the AI's ui_open tool). */
+async function openByName(name) {
+  const closeTop = () => { for (let i = 0; i < 6 && topOverlay(); i++) externalAction('back'); };
+  const cc = async (panel) => {
+    const q = router.quick;
+    if (!q) return;
+    if (panel) q.openTo(panel);
+    else if (!q.ctl) q.open();
+  };
+  switch (name) {
+    case 'home': closeTop(); router.home ? router.home() : router.open('home'); return 'Home';
+    case 'library': closeTop(); router.open('library'); return 'Game Library';
+    case 'settings': closeTop(); router.open('settings'); return 'Settings';
+    case 'search': closeTop(); router.openSearch ? router.openSearch() : router.open('search'); return 'Search';
+    case 'store': openWolfStore(); return 'Wolf Store';
+    case 'apps': openApps(); return 'Apps';
+    case 'customize': openCustomize(); return 'Customize';
+    case 'control_center': await cc(null); return 'Control Center';
+    case 'network': await cc('wolf-network'); return 'Control Center › Network';
+    case 'developer': openDevMode(); return 'Developer Mode';
+    case 'playtime': openPlaytime(); return 'Play Time';
+    default: return `Unknown screen ${name}`;
+  }
+}
 const quick = () => openQuickSettings({ onDev: devOpen });
 
-/* December: a Santa hat on the profile pictures (renderer/wolf/local/santa-hat.png, kept out of git; else our own drawing). */
-const HAT_SVG = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 110"><defs><linearGradient id="r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff3b3b"/><stop offset="1" stop-color="#b40d14"/></linearGradient></defs><path d="M46 78C40 40 70 8 112 12c22 2 34 22 38 52L46 78z" fill="url(#r)"/><path d="M50 40C40 50 30 66 26 82" stroke="#c4121a" stroke-width="16" stroke-linecap="round" fill="none"/><rect x="38" y="68" width="120" height="30" rx="15" fill="#f4f4f4"/><circle cx="24" cy="86" r="15" fill="#f4f4f4"/></svg>')}`;
+/* December: a Santa hat on the profile pictures (our own drawing; renderer/wolf/local/santa-hat.png, kept out of git, wins if it's there). */
+const HAT_SVG = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 140"><defs><linearGradient id="r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f2373a"/><stop offset=".6" stop-color="#d11a22"/><stop offset="1" stop-color="#8f0b12"/></linearGradient><radialGradient id="f" cx=".4" cy=".3" r=".8"><stop offset="0" stop-color="#fff"/><stop offset=".7" stop-color="#f1f1f1"/><stop offset="1" stop-color="#cfcfd4"/></radialGradient><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#d9d9de"/></linearGradient></defs><path d="M34 104C40 58 74 22 122 20c38-2 58 26 56 66l-12 18z" fill="url(#r)"/><path d="M136 50c10 16 18 34 30 54h-16c-4-18-10-38-14-54z" fill="#000" opacity=".16"/><path d="M60 70c12-24 34-38 58-42" stroke="#fff" stroke-opacity=".22" stroke-width="7" stroke-linecap="round" fill="none"/><rect x="18" y="94" width="166" height="32" rx="16" fill="url(#b)"/><rect x="18" y="94" width="166" height="32" rx="16" fill="none" stroke="#000" stroke-opacity=".08" stroke-width="2"/><circle cx="172" cy="90" r="17" fill="url(#f)"/></svg>')}`;
 function xmas() {
   const on = new Date().getMonth() === 11;
   document.body.classList.toggle('wolf-xmas', on);
@@ -41,7 +69,8 @@ function xmas() {
     const img = new Image();
     img.onload = () => document.body.style.setProperty('--wolf-hat', `url("${img.src}")`);   // (full address: a var()'s url is read from wolf.css's folder)
     img.onerror = () => document.body.style.setProperty('--wolf-hat', `url("${HAT_SVG}")`);
-    img.src = new URL('wolf/local/santa-hat.png', location.href).href;
+    // Your own picture in Wolf TV's data folder first (santa-hat.png), then renderer/wolf/local/, then our drawing.
+    wolf.invoke('wolf:hat').catch(() => null).then((own) => { img.src = own || new URL('wolf/local/santa-hat.png', location.href).href; });
   }
 }
 
@@ -103,7 +132,7 @@ async function start() {
       wolf.invoke('wolf:confirm:answer', ev.id, ok);
     } else if (ev.type === 'phone-action') {
       activity();
-      if (ev.action === 'options' && !topOverlay()) externalAction('guide');
+      if (ev.action === 'options' && !topOverlay() && !ev.exact) externalAction('guide');
       else externalAction(ev.action, { repeat: !!ev.held });
     } else if (ev.type === 'phone-text') {
       typeFromPhone(ev.text, ev.enter);
@@ -142,7 +171,9 @@ async function start() {
   addEventListener('unhandledrejection', (e) => wolf.send('wolf:log', 'error', `Unhandled: ${e.reason && (e.reason.stack || e.reason.message || e.reason)}`));
 
   maybeAnnounceWrapped();
-  window.wolfTV = { quick, openApps, openCustomize, openDevMode };   // (for the console / tests)
+  // For the Control Center (quickmenu.js), the AI's ui_open tool (main/wolf/mcp.js) and tests.
+  window.wolfTV = { quick, openApps, openCustomize, openDevMode, openSwitcher, networkPanel, wrappedSeason, devSections, open: openByName };
+  devSections(router);
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

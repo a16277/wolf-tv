@@ -105,7 +105,7 @@ class McpServer {
           protocolVersion: VERSIONS.includes(want) ? want : VERSIONS[0],
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: 'wolf-tv', version: '1.0.0' },
-          instructions: 'Wolf TV is a PS5-style console launcher on a Bazzite Linux PC connected to a TV. Use the tools to read logs and errors, check the system, take screenshots and fix problems. Source code: the git checkout in the source folder (see system_status).',
+          instructions: `Wolf TV is a PS5-style console launcher (Electron) on a ${process.platform === 'win32' ? 'Windows 11' : 'Bazzite Linux'} PC connected to a TV. Use the tools to read logs and errors, check the system, take screenshots and fix problems. Drive the interface like a controller with ui_press / ui_open, read it with ui_state, and look inside it with ui_eval. Source code: github.com/a16277/wolf-tv (new versions are installed from Settings › System › System Software).`,
         } });
         continue;
       }
@@ -245,6 +245,51 @@ class McpServer {
           const r = await new Promise((res) => execFile('adb', ['exec-out', 'screencap', '-p'], { encoding: 'buffer', maxBuffer: 30e6, timeout: 20000 }, (e, so) => res(e ? null : so)));
           return r && r.length ? { content: [{ type: 'image', data: r.toString('base64'), mimeType: 'image/png' }] } : textResult('No Google TV connected (adb connect <ip>:5555 first).', true);
         } },
+      // Driving Wolf TV's own screens, as a controller would (and looking inside them).
+      { name: 'ui_press', write: true, description: 'Press controller buttons on Wolf TV, one after another, exactly as the controller would. Buttons: up, down, left, right, confirm (cross), back (circle), options, guide (PS button: opens the Control Center), x (square), y (triangle), l1, r1, l2, r2, search. Example: {"buttons":["down","down","confirm"]}. Use ui_state or screenshot afterwards to see where you are.', inputSchema: S({ buttons: { type: 'array', items: { type: 'string' } }, delay_ms: { type: 'number' } }, ['buttons']),
+        run: async ({ buttons = [], delay_ms = 350 }) => {
+          const w = ctx.getWin();
+          if (!w || w.isDestroyed()) return textResult('Wolf TV has no window.', true);
+          const ok = /^(up|down|left|right|confirm|back|options|guide|x|y|l1|r1|l2|r2|search)$/;
+          const list = [].concat(buttons).map(String).slice(0, 60);
+          const bad = list.filter((b) => !ok.test(b));
+          if (bad.length) return textResult(`Unknown buttons: ${bad.join(', ')}`, true);
+          for (const b of list) {
+            w.webContents.send('wolf:event', { type: 'phone-action', action: b, exact: true });
+            await new Promise((r) => setTimeout(r, Math.max(80, Math.min(3000, delay_ms))));
+          }
+          return textResult(`Pressed ${list.join(', ')}.\n${await uiState(w)}`);
+        } },
+      { name: 'ui_state', description: 'What Wolf TV shows now, as text: the screens open on top of each other, the focused item, and the visible text of the top screen. Cheaper than a screenshot.', inputSchema: S(),
+        run: async () => {
+          const w = ctx.getWin();
+          if (!w || w.isDestroyed()) return textResult('Wolf TV has no window.', true);
+          return textResult(await uiState(w));
+        } },
+      { name: 'ui_open', write: true, description: 'Open one of Wolf TV\'s screens directly: home, library, settings, search, store, apps, customize, control_center, network (the Control Center\'s Network card), developer, playtime.', inputSchema: S({ screen: { type: 'string', enum: ['home', 'library', 'settings', 'search', 'store', 'apps', 'customize', 'control_center', 'network', 'developer', 'playtime'] } }, ['screen']),
+        run: async ({ screen }) => {
+          const w = ctx.getWin();
+          if (!w || w.isDestroyed()) return textResult('Wolf TV has no window.', true);
+          const r = await w.webContents.executeJavaScript(`(async () => { const t = window.wolfTV; if (!t || !t.open) return 'Wolf TV is still starting'; return await t.open(${JSON.stringify(screen)}); })()`, true);
+          await new Promise((res) => setTimeout(res, 700));
+          return textResult(`${r || 'Opened'}.\n${await uiState(w)}`);
+        } },
+      { name: 'ui_eval', write: true, description: 'Run JavaScript inside Wolf TV\'s interface (the page: document, window.wolfTV, window.api, window.wolf) and get the result back as JSON. Await is allowed (wrap in an async function and return a value). Changes made this way last until Wolf TV restarts; lasting changes go into the code (source in the repository a16277/wolf-tv). Asks on the TV first unless the access level is Unlimited.', inputSchema: S({ code: { type: 'string' } }, ['code']),
+        run: async ({ code }) => {
+          const w = ctx.getWin();
+          if (!w || w.isDestroyed()) return textResult('Wolf TV has no window.', true);
+          if (!(await this.gate('AI wants to change the interface', String(code).slice(0, 300), true))) return textResult('Refused on the TV.', true);
+          const wrapped = `(async () => { const __r = await (async () => (${code}))(); try { return JSON.stringify(__r, null, 1); } catch { return String(__r); } })()`;
+          try {
+            const r = await Promise.race([w.webContents.executeJavaScript(wrapped, true), new Promise((_, rej) => setTimeout(() => rej(new Error('Timed out after 20 s')), 20000))]);
+            return textResult(r === undefined ? 'undefined' : String(r).slice(0, 100000));
+          } catch (e) {
+            // Statements rather than an expression: run them as the body of an async function.
+            if (!/SyntaxError|Unexpected/.test(String(e && e.message))) return textResult(String(e && e.message || e), true);
+            const body = `(async () => { const __r = await (async () => { ${code} })(); try { return JSON.stringify(__r, null, 1); } catch { return String(__r); } })()`;
+            try { return textResult(String(await w.webContents.executeJavaScript(body, true)).slice(0, 100000)); } catch (e2) { return textResult(String(e2 && e2.message || e2), true); }
+          }
+        } },
       { name: 'get_history', description: 'What the AI has done this session.', inputSchema: S(),
         run: async () => textResult(this.history.map((h) => `${new Date(h.t).toLocaleTimeString()} ${h.ok ? 'ok ' : 'ERR'} ${h.tool} ${JSON.stringify(h.args)}${h.undo ? ' [can undo]' : ''}`).join('\n') || '(nothing yet)') },
     ];
@@ -297,8 +342,27 @@ function aiKind(client = '') {
 const LABELS = {
   system_status: 'Checking the system', get_logs: 'Reading the logs', get_errors: 'Looking at the errors', screenshot: 'Looking at the screen',
   list_files: 'Looking through files', read_file: 'Reading a file', write_file: 'Editing a file', run_command: 'Running a command',
-  restart_service: 'Restarting a service', tv_command: 'Working on the Google TV', tv_screenshot: 'Looking at the Google TV', get_history: 'Checking its history',
+  restart_service: 'Restarting a service', ui_press: 'Moving around', ui_state: 'Looking at the screen', ui_open: 'Opening a screen', ui_eval: 'Changing the interface', tv_command: 'Working on the Google TV', tv_screenshot: 'Looking at the Google TV', get_history: 'Checking its history',
 };
+
+
+/** Wolf TV's screen as text (for ui_state / ui_press). */
+async function uiState(w) {
+  const js = `(() => {
+    const vis = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+    const label = (el) => !el ? '' : ((el.getAttribute('aria-label') || el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 120));
+    const layers = [...document.querySelectorAll('#overlays > *, .wolf-layer.open')].filter(vis);
+    const top = layers[layers.length - 1] || document.querySelector('.view.active, #app, main, body');
+    const focused = (top && top.querySelector('.focused, .active.focused, :focus')) || document.querySelector('.focused');
+    const names = layers.map((l) => (l.className || l.id || l.tagName).toString().split(' ').slice(0, 3).join('.'));
+    const text = (top ? top.innerText : document.body.innerText).replace(/\\n{2,}/g, '\\n').trim().slice(0, 3000);
+    return JSON.stringify({ view: (document.querySelector('.view.active') || {}).id || location.hash || '', screens: names, focused: label(focused), text });
+  })()`;
+  try {
+    const r = JSON.parse(await w.webContents.executeJavaScript(js, true));
+    return `View: ${r.view || '-'}\nScreens open: ${r.screens.length ? r.screens.join(' > ') : '(none: the main view)'}\nFocused: ${r.focused || '-'}\n---\n${r.text}`;
+  } catch (e) { return `(could not read the screen: ${e.message})`; }
+}
 
 function rpcError(id, code, message) { return { jsonrpc: '2.0', id, error: { code, message } }; }
 function textResult(text, isError = false) { return { content: [{ type: 'text', text: String(text) }], isError }; }
