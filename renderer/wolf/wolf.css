@@ -781,3 +781,14 @@ body.wolf-lite .page-layer { background: rgba(10, 12, 20, .94); }
 body.wolf-lite .qs-panel, body.wolf-lite .cc-card, body.wolf-lite .tm-menu { background: rgb(30, 33, 44); }
 body.wolf-lite .wolf-confirm, body.wolf-lite .sh-layer, body.wolf-lite .wr-an-layer { background: rgba(0, 0, 0, .8); }
 body.wolf-lite .sw-layer, body.wolf-lite .cc-layer { background: rgba(6, 8, 16, .94); }
+
+/* December: a Santa hat on every profile picture (wolf.js sets wolf-xmas and --wolf-hat). */
+body.wolf-xmas .avatar { overflow: visible; }
+body.wolf-xmas .avatar .av-img { border-radius: 50%; }
+body.wolf-xmas .avatar::after {
+  content: ''; position: absolute; z-index: 2; pointer-events: none;
+  left: -22%; top: -40%; width: 96%; height: 70%;
+  background: var(--wolf-hat) center / contain no-repeat;
+  transform: rotate(-14deg); transform-origin: 70% 80%;
+  filter: drop-shadow(0 .15em .25em rgba(0, 0, 0, .35));
+}
