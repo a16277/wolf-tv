@@ -98,6 +98,8 @@ export const CATALOG = [
   { id: 'win:gog', name: 'GOG GALAXY', tab: 'games', icon: SI('gogdotcom'), blurb: 'Your GOG games, without DRM.' },
   { id: 'win:valorant', name: 'VALORANT', tab: 'games', icon: SI('valorant'), blurb: 'Riot\'s 5v5 tactical shooter. Free.' },
   { id: 'win:lol', name: 'League of Legends', tab: 'games', icon: SI('leagueoflegends'), blurb: 'The world\'s most played MOBA. Free.' },
+  // ---- Free on Epic Games (installed by the Epic Games Launcher)
+  { id: 'epic:rocket-league', name: 'Rocket League', tab: 'games', epic: 'rocket-league', epicApp: 'Sugar', cover: true, icon: `${STEAM_ART}/252950/library_600x900.jpg`, hero: `${STEAM_ART}/252950/library_hero.jpg`, blurb: 'Football with rocket-powered cars. Free, with up to 4 players on one TV.' },
   // ---- Free on Steam (Steam installs them; they show on Home with their Steam pictures)
   ...STEAM([
     [730, 'Counter-Strike 2', 'The world\'s favourite tactical shooter. Free.'],
@@ -154,7 +156,7 @@ export const FEATURED = ['org.vinegarhq.Sober', 'web:fortnite', 'com.mojang.Mine
 
 /** Discover's shelves: [title, ids or a filter]. */
 export const DISCOVER = [
-  ['Most popular', ['org.vinegarhq.Sober', 'com.mojang.Minecraft', 'web:fortnite', 'steam:730', 'steam:2767030', 'win:valorant', 'com.discordapp.Discord', 'web:youtube', 'web:netflix', 'com.spotify.Client', 'steam:271590', 'win:lol', 'web:tiktok', 'com.rtosta.zapzap']],
+  ['Most popular', ['org.vinegarhq.Sober', 'com.mojang.Minecraft', 'web:fortnite', 'epic:rocket-league', 'steam:730', 'steam:2767030', 'win:valorant', 'com.discordapp.Discord', 'web:youtube', 'web:netflix', 'com.spotify.Client', 'steam:271590', 'win:lol', 'web:tiktok', 'com.rtosta.zapzap']],
   ['Watch and listen', (e) => e.tab === 'watch'],
   ['Free games', (e) => e.tab === 'games' && !e.cloud && !e.steam && !e.id.startsWith('win:') && !['org.vinegarhq.Sober', 'com.mojang.Minecraft', 'com.heroicgameslauncher.hgl', 'org.libretro.RetroArch', 'net.pcsx2.PCSX2', 'org.ppsspp.PPSSPP'].includes(e.id)],
   ['Chat and friends', (e) => e.tab === 'apps'],
@@ -174,7 +176,7 @@ export function useWindowsCatalog(ids) {
   const ok = new Set(ids || []);
   for (let i = CATALOG.length - 1; i >= 0; i--) {
     const e = CATALOG[i];
-    if (!ok.has(e.id) && !(e.id.startsWith('web:') && e.url) && !e.steam) { CATALOG.splice(i, 1); BY_ID.delete(e.id); }
+    if (!ok.has(e.id) && !(e.id.startsWith('web:') && e.url) && !e.steam && !e.epic) { CATALOG.splice(i, 1); BY_ID.delete(e.id); }
   }
   const fn = BY_ID.get('web:fortnite');
   if (fn) Object.assign(fn, {
@@ -190,6 +192,29 @@ export function useWindowsCatalog(ids) {
 
 /** Linux (Bazzite): no Windows-only entries (game stores, Steam games through Windows' Steam). */
 export function useLinuxCatalog() {
-  for (let i = CATALOG.length - 1; i >= 0; i--) if (/^(win|steam):/.test(CATALOG[i].id)) { BY_ID.delete(CATALOG[i].id); CATALOG.splice(i, 1); }
+  for (let i = CATALOG.length - 1; i >= 0; i--) if (/^(win|steam|epic):/.test(CATALOG[i].id)) { BY_ID.delete(CATALOG[i].id); CATALOG.splice(i, 1); }
   for (const d of DISCOVER) if (Array.isArray(d[1])) d[1] = d[1].filter((id) => BY_ID.has(id));
+}
+
+/**
+ * Windows: Steam's live charts (main/wolf/store-win.js steamCatalog) join the store: each game as a
+ * "steam:<appid>" entry with Steam's own pictures, and three shelves in Steam's own order.
+ */
+export function addSteamCharts(cat) {
+  if (!cat || !cat.games) return;
+  for (const g of cat.games) {
+    if (BY_ID.has(g.id)) continue;
+    const [e] = STEAM([[g.appid, g.name, g.blurb || '']], { paid: !g.free, price: g.price || '' });
+    CATALOG.push(e); BY_ID.set(e.id, e);
+  }
+  const shelves = [['Most played on Steam', cat.mostPlayed], ['Top sellers on Steam', cat.topSellers], ['Free to play', cat.free]];
+  for (const [t, ids] of shelves.reverse()) if (ids && ids.length && !DISCOVER.some((d) => d[0] === t)) DISCOVER.splice(2, 0, [t, ids.slice(0, 40)]);
+  for (let i = DISCOVER.length - 1; i >= 0; i--) if (['Free on Steam', 'Bestsellers on Steam'].includes(DISCOVER[i][0])) DISCOVER.splice(i, 1);
+}
+/** A game found by Steam's search, as a store entry. */
+export function steamEntry(g) {
+  if (BY_ID.has(g.id)) return BY_ID.get(g.id);
+  const [e] = STEAM([[g.appid, g.name, g.blurb || '']], { paid: !g.free, price: g.price || '' });
+  CATALOG.push(e); BY_ID.set(e.id, e);
+  return e;
 }

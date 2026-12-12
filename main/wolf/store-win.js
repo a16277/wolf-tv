@@ -58,7 +58,7 @@ const WIN = {
   'net.pcsx2.PCSX2': { winget: 'PCSX2Team.PCSX2', lnk: /^PCSX2/i, exe: 'pcsx2-qt.exe' },
   // Every other "web:" entry is a site and works as it is; "steam:<appid>" is a Steam game (see below).
 };
-const supported = (id) => !!WIN[id] || /^(web|steam):/.test(String(id));
+const supported = (id) => !!WIN[id] || /^(web|steam|epic):/.test(String(id));
 const FORTNITE = 'fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite';
 const TV_AGENT = 'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) Version/6.5 TV Safari/537.36';
 
@@ -141,6 +141,13 @@ function refreshInstalled() {
   return exporting;
 }
 
+/** Games installed by the Epic Games Launcher: their names (from its manifests). */
+function epicInstalledNames() {
+  const dir = path.join(process.env.ProgramData || 'C:\\ProgramData', 'Epic', 'EpicGamesLauncher', 'Data', 'Manifests');
+  try { return fs.readdirSync(dir).filter((f) => f.endsWith('.item')).map((f) => { try { return JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { return null; } }).filter(Boolean); } catch { return []; }
+}
+const EPIC = { 'epic:rocket-league': { slug: 'rocket-league', app: 'Sugar', name: /rocket league/i } };
+
 function fortniteInstalled() {
   const dir = path.join(process.env.ProgramData || 'C:\\ProgramData', 'Epic', 'EpicGamesLauncher', 'Data', 'Manifests');
   try {
@@ -185,6 +192,8 @@ async function installed() {
     try { for (const m of fs.readFileSync(path.join(__dirname, '..', '..', 'renderer', 'wolf', 'catalog.js'), 'utf8').matchAll(/id:\s*'(steam:\d+)'/g)) steamGames.add(m[1]); } catch {}
   }
   for (const id of steamGames) if (steamInstalled(steamId(id))) out.push(id);
+  const epicGames = epicInstalledNames();
+  for (const [id, g] of Object.entries(EPIC)) if (epicGames.some((m) => g.name.test(m.DisplayName || '') || m.AppName === g.app)) out.push(id);
   if (apps['web:xcloud'] && !out.includes('web:xcloud')) out.push('web:xcloud');
   lastInstalled = out;
   return out;
@@ -222,6 +231,23 @@ const jobs = new Map();
 
 /** Install / update / remove one app, with progress (onProgress({ id, kind, pct, done, error })). */
 function job(kind, id, onProgress, entry) {
+  if (EPIC[id]) {
+    // The Epic Games Launcher installs it (installed first if it isn't there yet).
+    return (async () => {
+      const g = EPIC[id];
+      if (kind === 'uninstall') { win.openPath('com.epicgames.launcher://library'); onProgress({ id, kind, done: true, error: 'Remove it in the Epic Games Launcher (it just opened).' }); return false; }
+      if (!(state.winget || []).includes('epicgames.epicgameslauncher')) {
+        onProgress({ id, kind, pct: 5 });
+        const r = await winget(['install', '--id', 'EpicGames.EpicGamesLauncher', '-e', '--silent', ...AGREE, '--accept-package-agreements', '--source', 'winget'], null);
+        if (!(r.code === 0 || r.code === -1978335189 || r.code === 0x8A15002B)) { onProgress({ id, kind, done: true, error: 'The Epic Games Launcher could not be installed.' }); return false; }
+        setTimeout(refreshInstalled, 2000);
+      }
+      win.openPath(`com.epicgames.launcher://store/p/${g.slug}`);
+      await remember(id, entry);
+      onProgress({ id, kind, pct: 100, done: true });
+      return true;
+    })();
+  }
   const appid = steamId(id);
   if (appid) {
     // Steam's own install / remove dialog (on the TV, full screen); it downloads the game itself.
@@ -302,6 +328,7 @@ const lastOpen = new Map();
 async function launch(id) {
   const appid = steamId(id);
   if (appid) return win.openPath(`steam://rungameid/${appid}`);
+  if (EPIC[id]) return win.openPath(`com.epicgames.launcher://apps/${EPIC[id].app}?action=launch&silent=true`);
   const w = WIN[id] || {};
   const apps = readApps();
   // Pressed again while it opens: nothing more. Already open: to the front, never a second one.
@@ -369,7 +396,7 @@ async function libraryEntries() {
   const apps = readApps();
   const out = [];
   for (const [id, a] of Object.entries(apps)) {
-    if (!have.has(id) || id === 'web:fortnite' || steamId(id)) continue;   // (Fortnite comes in with the Epic games, Steam games with Steam's)
+    if (!have.has(id) || id === 'web:fortnite' || steamId(id) || EPIC[id]) continue;   // (Fortnite comes in with the Epic games, Steam games with Steam's)
     const w = WIN[id] || {};
     const url = w.web || a.url;
     let launch = null;
@@ -406,6 +433,85 @@ async function libraryEntries() {
   return out.filter((g) => g.category !== 'app');
 }
 
+/* ------------------------------------------------ Steam's own charts (live) */
+// So the store is full like a phone's: Steam's most played, top sellers and free games, read live
+// (no key needed) and kept for 12 hours. Each game's name, text and price come from Steam's store;
+// adult-only games are left out.
+const STEAM_FILE = path.join(DIR, 'steam-catalog.json');
+const STEAM_DETAILS = path.join(DIR, 'steam-details.json');
+let steamDetails = (() => { try { return JSON.parse(fs.readFileSync(STEAM_DETAILS, 'utf8')); } catch { return {}; } })();
+const saveDetails = () => { try { fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(STEAM_DETAILS, JSON.stringify(steamDetails)); } catch {} };
+async function getJ(url) {
+  const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 WolfTV', 'Accept-Language': 'en' }, signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error(`Steam answered ${r.status}`);
+  return r.json();
+}
+const ADULT = new Set([3, 4]);   // Steam's content descriptors: adult-only sexual content, frequent nudity
+async function steamDetail(appid) {
+  const c = steamDetails[appid];
+  if (c && Date.now() - c.at < 7 * 86400000) return c.d;
+  let d = null;
+  try {
+    const j = await getJ(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=pt&l=english`);
+    const x = j && j[appid] && j[appid].success ? j[appid].data : null;
+    if (x) {
+      const ids = (x.content_descriptors && x.content_descriptors.ids) || [];
+      const genres = (x.genres || []).map((g) => g.description);
+      d = { name: x.name, free: !!x.is_free, blurb: String(x.short_description || '').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&').slice(0, 220), game: x.type === 'game', adult: ids.some((i) => ADULT.has(i)) || genres.some((g) => /^(Sexual Content|Nudity)$/i.test(g)), price: x.price_overview ? x.price_overview.final_formatted : '' };
+    }
+  } catch { return c ? c.d : null; }
+  steamDetails[appid] = { at: Date.now(), d };
+  return d;
+}
+async function detailsFor(ids) {
+  const out = [];
+  let i = 0;
+  const worker = async () => { while (i < ids.length) { const id = ids[i++]; const d = await steamDetail(id); if (d && d.game && !d.adult && d.name) out.push({ id: `steam:${id}`, appid: id, ...d }); } };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  saveDetails();
+  const order = new Map(ids.map((x, k) => [String(x), k]));
+  return out.sort((a, b) => order.get(String(a.appid)) - order.get(String(b.appid)));
+}
+const appidOf = (logo) => (/\/apps\/(\d+)\//.exec(String(logo)) || [])[1];
+async function searchIds(params) {
+  const j = await getJ(`https://store.steampowered.com/search/results/?query&start=0&json=1&category1=998&cc=pt&l=english&${params}`);
+  return [...new Set((j.items || []).map((x) => appidOf(x.logo)).filter(Boolean))];
+}
+let steamBusy = null;
+async function steamCatalog() {
+  let cached = null;
+  try { cached = JSON.parse(fs.readFileSync(STEAM_FILE, 'utf8')); } catch {}
+  const build = async () => {
+    const [most, sellers, free] = await Promise.all([
+      getJ('https://api.steampowered.com/ISteamChartsService/GetMostPlayedGames/v1/').then((j) => j.response.ranks.slice(0, 80).map((r) => String(r.appid))).catch(() => []),
+      searchIds('filter=topsellers&count=80').catch(() => []),
+      searchIds('filter=topsellers&maxprice=free&count=60').catch(() => []),
+    ]);
+    const all = await detailsFor([...new Set([...most, ...sellers, ...free])]);
+    const by = new Map(all.map((g) => [String(g.appid), g]));
+    const pick = (ids) => ids.map((x) => by.get(String(x))).filter(Boolean).map((g) => g.id);
+    const cat = { at: Date.now(), games: all, mostPlayed: pick(most), topSellers: pick(sellers), free: pick(free) };
+    if (all.length) { try { fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(STEAM_FILE, JSON.stringify(cat)); } catch {} }
+    for (const g of all) steamGames.add(g.id);
+    return cat;
+  };
+  if (cached && cached.games && cached.games.length) {
+    for (const g of cached.games) steamGames.add(g.id);
+    if (Date.now() - cached.at > 12 * 3600000 && !steamBusy) steamBusy = build().finally(() => { steamBusy = null; });
+    return cached;
+  }
+  if (!steamBusy) steamBusy = build().finally(() => { steamBusy = null; });
+  return steamBusy;
+}
+async function steamSearch(q) {
+  const term = String(q || '').trim().slice(0, 80);
+  if (!term) return [];
+  const ids = (await searchIds(`term=${encodeURIComponent(term)}&count=24`).catch(() => [])).slice(0, 24);
+  const list = await detailsFor(ids);
+  for (const g of list) steamGames.add(g.id);
+  return list;
+}
+
 function knowSteam(ids) { for (const id of ids || []) if (steamId(id)) steamGames.add(id); return true; }
 
-module.exports = { knowSteam, setOnChange, refreshInstalled, checkUpdates, WIN, supported, installed, installedSync, updates, job, installWeb, removeWeb, launch, libraryEntries, jobs };
+module.exports = { knowSteam, steamCatalog, steamSearch, setOnChange, refreshInstalled, checkUpdates, WIN, supported, installed, installedSync, updates, job, installWeb, removeWeb, launch, libraryEntries, jobs };

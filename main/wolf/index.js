@@ -393,6 +393,8 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
     }
   });
   handle('store:supported', () => (store.supported ? store.supported() : null));
+  handle('store:steamCatalog', () => (store.steamCatalog ? store.steamCatalog().catch(() => null) : null));
+  handle('store:steamSearch', (q) => (store.steamSearch ? store.steamSearch(q).catch(() => []) : []));
   // Apps keep themselves up to date: a minute after start, then every 6 hours, everything with an
   // update waiting is updated in the background (an app that's open gets it next time it starts).
   // Off with Customize's setting wolfAutoUpdate = false.

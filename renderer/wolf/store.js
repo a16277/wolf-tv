@@ -9,7 +9,7 @@
 
 import { h, openScreen, icon, sfx, wolf, notify } from './ui.js';
 import { storeBag } from './logo.js';
-import { CATALOG, BY_ID, FEATURED, DISCOVER, BUILT_IN, useWindowsCatalog, useLinuxCatalog } from './catalog.js';
+import { CATALOG, BY_ID, FEATURED, DISCOVER, BUILT_IN, useWindowsCatalog, useLinuxCatalog, addSteamCharts, steamEntry } from './catalog.js';
 import { playVideo as play } from './player.js';
 
 const playVideo = (id, vid) => play(vid, { title: nameOf(id), subtitle: 'Trailer', image: (BY_ID.get(id) || {}).icon || null });
@@ -21,7 +21,7 @@ const info = new Map(); // id -> Promise<details>
 function details(id) {
   if (!info.has(id)) {
     const e = BY_ID.get(id);
-    info.set(id, /^(web|win|steam):/.test(id)
+    info.set(id, /^(web|win|steam|epic):/.test(id)
       ? Promise.resolve({ id, name: e.name, summary: e.blurb, icon: e.icon, developer: '', screenshots: [], blocks: [] })
       : wolf.invoke('wolf:store:app', id).catch(() => null));
   }
@@ -215,7 +215,9 @@ export async function openWolfStore(opts = {}) {
   try { await openStore(opts); } catch (err) { storeOpen = null; console.error('[wolf store]', err); }
 }
 async function openStore({ tab = 'discover' } = {}) {
-  if (WINDOWS) await (winReady = winReady || wolf.invoke('wolf:store:supported').then(useWindowsCatalog).catch(() => {}));
+  // (Windows: Steam's charts too; the first time they take a few seconds, then they're kept)
+  if (WINDOWS) await (winReady = winReady || wolf.invoke('wolf:store:supported').then(useWindowsCatalog)
+    .then(() => Promise.race([wolf.invoke('wolf:store:steamCatalog').then(addSteamCharts), new Promise((r) => setTimeout(r, 4000))])).catch(() => {}));
   else if (!winReady) { winReady = true; useLinuxCatalog(); }
   // The store opens straight away; what's installed / has updates fills in when it's known.
   refresh().then(() => changed('*'));
@@ -270,7 +272,8 @@ async function openStore({ tab = 'discover' } = {}) {
   /* Games, Apps, Watch */
   function games() {
     body.append(
-      shelf('Top games', pickIds((e) => e.tab === 'games' && !e.cloud)),
+      shelf('Top games', pickIds((e) => e.tab === 'games' && !e.cloud && !e.steam)),
+      ...(WINDOWS ? DISCOVER.filter(([t]) => /Steam|Free to play|Game stores|Emulators/.test(t)).map(([t, sel]) => shelf(t, pickIds(sel))) : []),
       shelf('Play from the cloud', pickIds((e) => e.cloud)),
       ...(WINDOWS ? [] : [flathubShelf('More games', 'category/Game')]));
   }
@@ -323,10 +326,12 @@ async function openStore({ tab = 'discover' } = {}) {
     const grid = h('div', { class: 'ws-grid' }, h('div', { class: 'ws-note' }, 'Searching…'));
     body.append(h('section', { class: 'ws-sec' }, h('h3', {}, `Results for “${q}”`), grid));
     const mine = CATALOG.filter((e) => e.name.toLowerCase().includes(q.toLowerCase())).map((e) => e.id);
-    const list = await wolf.invoke('wolf:store:search', q).catch(() => []);
+    const list = WINDOWS ? [] : await wolf.invoke('wolf:store:search', q).catch(() => []);
+    const steam = WINDOWS ? await wolf.invoke('wolf:store:steamSearch', q).catch(() => []) : [];
     if (current !== 'results') return;
     grid.innerHTML = '';
     const ids = [...mine];
+    for (const g of steam || []) { const e = steamEntry(g); if (!ids.includes(e.id)) ids.push(e.id); }
     const fits = (a) => (a.main || []).some((c) => /^(game|audiovideo)$/i.test(c)) || (a.sub || []).some((c) => /^(InstantMessaging|Chat|Music|Player|TV|Video)$/.test(c));
     for (const a of list || []) if (!ids.includes(a.id) && fits(a) && !(a.sub || []).includes('Emulator')) { ids.push(a.id); names.set(a.id, a.name); if (!info.has(a.id)) info.set(a.id, wolf.invoke('wolf:store:app', a.id).catch(() => ({ ...a, screenshots: [], blocks: [] }))); }
     if (!ids.length) grid.append(h('div', { class: 'ws-note' }, 'Nothing found. Try another name.'));
@@ -429,6 +434,8 @@ async function openApp(id) {
   bg.classList.toggle('soft', !e.video && !e.hero && !wide);
   if (hero) setBg(bg, hero).then((ok) => { if (!ok && pics[0] && pics[0] !== hero) setBg(bg, pics[0]); });
   const add = (k, v) => v && chips.append(h('span', { class: 'wa-chip' }, h('b', {}, k), v));
+  if (e.steam) { add('Price', e.paid ? (e.price || 'On Steam') : 'Free'); add('From', 'Steam'); }
+  if (e.epic) { add('Price', 'Free'); add('From', 'Epic Games'); }
   if (as) {
     dev.textContent = e.cloud ? 'Streams from the cloud' : as.developer;
     if (as.rating) add('Rating', `${as.rating.toFixed(1)} ★  ${as.ratings >= 1e6 ? `${(as.ratings / 1e6).toFixed(1)}M` : as.ratings >= 1e3 ? `${Math.round(as.ratings / 1e3)}K` : as.ratings} ratings`);

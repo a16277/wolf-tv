@@ -158,6 +158,10 @@ He chose **Windows 11** (Fortnite works; the launcher was made for Windows). The
   bought / opened / removed through steam:// links; installed = appmanifest in a Steam library; pictures from Steam's CDN).
   Customize is now Settings › Personalize (`customizeSections` in customize.js). Welcome screen says "Welcome Back to
   PsWolf" (the user's wish). The installer and its splash start hidden (Win32_ProcessStartup ShowWindow 0).
+- **2.2.4:** Wolf Store on Windows reads Steam's live charts (ISteamChartsService/GetMostPlayedGames + store search JSON
+  topsellers / free, appdetails per game, cached 12 h in %LOCALAPPDATA%\WolfTV\steam-catalog.json; adult-only left out):
+  ~155 games in 3 shelves, and Search on Windows searches Steam. Rocket League as `epic:rocket-league` (Epic launcher
+  store page; launch `com.epicgames.launcher://apps/Sugar`). Personalize: room for the hat on the profile picture.
 - **Still open:** the animated Home background's cost on this iGPU (measure with ui_eval toggling `background`).
 
 ## Status
