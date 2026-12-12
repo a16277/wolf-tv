@@ -257,43 +257,136 @@ class Updater {
 }
 
 /**
- * Wolf TV: a hidden PowerShell waits for Wolf TV to close, unpacks the new app next to the old one,
- * puts it in C:\WolfTV\app and starts it. The "updating" file tells WolfShell (which reopens Wolf TV
- * whenever it closes) to wait until the new one is in place. If anything fails, the old app stays.
+ * Wolf TV: the update is installed by update.ps1 in C:\WolfTV, started through Windows (WMI), so it is not
+ * a child of Wolf TV: Windows closes Wolf TV's own child processes together with it (an installer started
+ * as one died the moment Wolf TV closed, 12 Dec 2026, and the TV stayed black until WolfShell gave up).
+ * While it works, update-splash.ps1 shows a PS5-style "Installing Update" screen. It unpacks with
+ * Windows' tar (much faster than Expand-Archive), puts the new app in C:\WolfTV\app, and always ends by
+ * clearing the "updating" flag, so WolfShell starts Wolf TV again (or starts it itself), even if it failed.
  */
+const SPLASH_PS = String.raw`
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -Namespace W -Name D -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
+[W.D]::SetProcessDPIAware() | Out-Null
+$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$prog = Join-Path $root 'update-progress.txt'
+$f = New-Object Windows.Forms.Form
+$f.FormBorderStyle = 'None'; $f.WindowState = 'Maximized'; $f.BackColor = [Drawing.Color]::Black; $f.TopMost = $true; $f.ShowInTaskbar = $false
+$f.GetType().GetProperty('DoubleBuffered', [Reflection.BindingFlags]'NonPublic,Instance').SetValue($f, $true, $null)
+[Windows.Forms.Cursor]::Hide()
+$state = @{ target = 0.0; shown = 0.0; text = 'Preparing the update'; started = [DateTime]::Now; doneAt = $null; read = [DateTime]::MinValue }
+$f.Add_Paint({
+  param($s, $e)
+  $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
+  $W = $f.ClientSize.Width; $H = $f.ClientSize.Height; $u = $H / 1080.0
+  $title = New-Object Drawing.Font('Segoe UI Light', [single](40 * $u), [Drawing.FontStyle]::Regular, [Drawing.GraphicsUnit]::Pixel)
+  $small = New-Object Drawing.Font('Segoe UI', [single](22 * $u), [Drawing.FontStyle]::Regular, [Drawing.GraphicsUnit]::Pixel)
+  $white = New-Object Drawing.SolidBrush([Drawing.Color]::FromArgb(255, 255, 255, 255))
+  $grey = New-Object Drawing.SolidBrush([Drawing.Color]::FromArgb(255, 150, 152, 160))
+  $track = New-Object Drawing.SolidBrush([Drawing.Color]::FromArgb(255, 48, 50, 58))
+  $c = New-Object Drawing.StringFormat; $c.Alignment = 'Center'
+  $g.DrawString('Installing Update', $title, $white, [single]($W / 2), [single]($H / 2 - 90 * $u), $c)
+  $bw = 640 * $u; $bh = 6 * $u; $bx = ($W - $bw) / 2; $by = $H / 2
+  $g.FillRectangle($track, [single]$bx, [single]$by, [single]$bw, [single]$bh)
+  $g.FillRectangle($white, [single]$bx, [single]$by, [single]($bw * [Math]::Min(1.0, [double]$state.shown)), [single]$bh)
+  $pct = [int][Math]::Floor(100 * [Math]::Min(1.0, [double]$state.shown))
+  $g.DrawString(($state.text + '   ' + $pct + '%'), $small, $grey, [single]($W / 2), [single]($by + 26 * $u), $c)
+  $g.DrawString('Wolf TV starts again by itself. Don''t turn off the PC.', $small, $grey, [single]($W / 2), [single]($H - 110 * $u), $c)
+})
+$t = New-Object Windows.Forms.Timer; $t.Interval = 33
+$t.Add_Tick({
+  $now = [DateTime]::Now
+  if (($now - $state.read).TotalMilliseconds -gt 400) {
+    $state.read = $now
+    if (Test-Path $prog) {
+      $l = (Get-Content -LiteralPath $prog -Raw -ErrorAction SilentlyContinue)
+      if ($l -match '^(\d+)\|(.*)') { $state.target = [int]$matches[1] / 100.0; $state.text = $matches[2].Trim() }
+    }
+    if ($state.target -ge 1 -and -not $state.doneAt) { $state.doneAt = $now }
+    $up = Get-Process -Name 'PS5 Game Launcher' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }
+    if ($state.doneAt -and ($up -or ($now - $state.doneAt).TotalSeconds -gt 90)) { $f.Close() }
+    if (($now - $state.started).TotalMinutes -gt 15) { $f.Close() }
+  }
+  # Glides towards the step it's on and keeps creeping inside it, as a console's bar does.
+  $goal = [Math]::Max($state.target, [Math]::Min($state.target + 0.12, $state.shown + 0.0004))
+  $state.shown += ($goal - $state.shown) * 0.06
+  $f.Invalidate()
+})
+$t.Start()
+[Windows.Forms.Application]::Run($f)
+`;
+
 Updater.prototype.installWolf = function installWolf(quit, q) {
   const root = WOLF_ROOT;
   const appDir = path.join(root, 'app');
   const fresh = path.join(root, 'app-new');
   const flag = path.join(root, 'updating');
   const log = path.join(root, 'update-log.txt');
-  fs.writeFileSync(flag, String(Date.now()));
-  const exe = path.join(appDir, path.basename(process.execPath));
+  const prog = path.join(root, 'update-progress.txt');
+  const exeName = path.basename(process.execPath);
+  const exe = path.join(appDir, exeName);
+  const version = this.state.latest && this.state.latest.version;
   const script = [
+    `$ErrorActionPreference = 'Stop'`,
     `Start-Transcript -Path ${q(log)} -Force | Out-Null`,
+    `function Step($p, $t) { Set-Content -LiteralPath ${q(prog)} -Value "$p|$t" -Encoding UTF8 }`,
+    `Step 2 'Preparing the update'`,
+    `Start-Process powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',${q(path.join(root, 'update-splash.ps1'))}`,
     `try {`,
     `  Wait-Process -Id ${process.pid} -Timeout 60 -ErrorAction SilentlyContinue`,
-    `  Wait-Process -Name syshelper -Timeout 15 -ErrorAction SilentlyContinue`,
+    `  Get-Process -Name ${q(exeName.replace(/\.exe$/i, ''))} -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue`,
+    `  Wait-Process -Name syshelper -Timeout 10 -ErrorAction SilentlyContinue`,
     `  Get-Process -Name syshelper -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue`,
     `  Start-Sleep -Milliseconds 800`,
-    `  Remove-Item ${q(fresh)} -Recurse -Force -ErrorAction SilentlyContinue`,
-    `  Expand-Archive -LiteralPath ${q(this.file)} -DestinationPath ${q(fresh)} -Force`,
-    `  if (-not (Test-Path ${q(path.join(fresh, path.basename(process.execPath)))})) { throw 'The update has no app in it.' }`,
-    `  robocopy ${q(fresh)} ${q(appDir)} /MIR /NFL /NDL /NJH /NJS /NP /R:3 /W:2 | Out-Null`,
+    `  Step 8 'Unpacking the update'`,
+    `  if (Test-Path ${q(fresh)}) { Remove-Item ${q(fresh)} -Recurse -Force }`,
+    `  New-Item -ItemType Directory -Path ${q(fresh)} | Out-Null`,
+    `  & "$env:SystemRoot\\System32\\tar.exe" -xf ${q(this.file)} -C ${q(fresh)}`,
+    `  if ($LASTEXITCODE -ne 0 -or -not (Test-Path ${q(path.join(fresh, exeName))})) { Write-Output 'tar failed, using Expand-Archive'; Expand-Archive -LiteralPath ${q(this.file)} -DestinationPath ${q(fresh)} -Force }`,
+    `  if (-not (Test-Path ${q(path.join(fresh, exeName))})) { throw 'The update has no app in it.' }`,
+    `  Step 62 'Installing'`,
+    `  robocopy ${q(fresh)} ${q(appDir)} /MIR /NFL /NDL /NJH /NJS /NP /R:5 /W:2 | Out-Null`,
     `  if ($LASTEXITCODE -ge 8) { throw "Copy failed ($LASTEXITCODE)" }`,
+    `  Step 94 'Finishing'`,
     `  Remove-Item ${q(fresh)} -Recurse -Force -ErrorAction SilentlyContinue`,
     `  Remove-Item ${q(this.file)} -Force -ErrorAction SilentlyContinue`,
+    `  Write-Output 'Updated to ${String(version || '').replace(/'/g, '')}'`,
     `} catch { Write-Output "Update failed: $_" }`,
-    `Remove-Item ${q(flag)} -Force -ErrorAction SilentlyContinue`,
-    // (WolfShell starts it again by itself; started here only when Wolf TV isn't the screen)
-    `if (-not (Get-Process -Name WolfShell -ErrorAction SilentlyContinue)) { Start-Process -FilePath ${q(exe)} -WorkingDirectory ${q(appDir)} }`,
-    `Stop-Transcript | Out-Null`,
-  ].join('\n');
+    `finally {`,
+    `  Step 100 'Starting Wolf TV'`,
+    `  Remove-Item ${q(flag)} -Force -ErrorAction SilentlyContinue`,
+    // (WolfShell starts it again by itself when the flag goes; started here only when WolfShell isn't running)
+    `  Start-Sleep -Seconds 3`,
+    `  if (-not (Get-Process -Name WolfShell -ErrorAction SilentlyContinue) -and -not (Get-Process -Name ${q(exeName.replace(/\.exe$/i, ''))} -ErrorAction SilentlyContinue)) { Start-Process -FilePath ${q(exe)} -WorkingDirectory ${q(appDir)} }`,
+    `  Start-Sleep -Seconds 20`,
+    `  Remove-Item ${q(prog)} -Force -ErrorAction SilentlyContinue`,
+    `  Stop-Transcript | Out-Null`,
+    `}`,
+  ].join('\r\n');
+  const updatePs = path.join(root, 'update.ps1');
+  try {
+    fs.writeFileSync(updatePs, '\ufeff' + script, 'utf8');
+    fs.writeFileSync(path.join(root, 'update-splash.ps1'), '\ufeff' + SPLASH_PS.replace(/\n/g, '\r\n'), 'utf8');
+    fs.writeFileSync(prog, '1|Preparing the update');
+    fs.writeFileSync(flag, String(Date.now()));
+  } catch (e) {
+    this.set({ status: 'error', error: `Couldn't prepare the update (${e.message}).` });
+    return false;
+  }
+  // Started by Windows (WMI), outside Wolf TV's own group of processes, so it outlives Wolf TV.
+  const cmd = `powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${updatePs}"`;
+  const starter = `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = ${q(cmd)} }; exit [int]$r.ReturnValue`;
   const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const enc = Buffer.from(script, 'utf16le').toString('base64');
-  const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', enc], { detached: true, stdio: 'ignore', windowsHide: true });
-  child.unref();
-  setTimeout(quit, 300);
+  const enc = Buffer.from(starter, 'utf16le').toString('base64');
+  require('child_process').execFile(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc], { windowsHide: true, timeout: 30000 }, (err) => {
+    if (err) {
+      try { fs.rmSync(flag, { force: true }); fs.rmSync(prog, { force: true }); } catch {}
+      this.set({ status: 'error', error: 'The installer couldn’t start. Try again.' });
+      return;
+    }
+    // The splash screen needs a moment to cover the screen before Wolf TV closes.
+    setTimeout(quit, 1500);
+  });
   return true;
 };
 

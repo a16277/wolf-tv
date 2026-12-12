@@ -142,6 +142,11 @@ He chose **Windows 11** (Fortnite works; the launcher was made for Windows). The
   'auto' -> 'en' on Wolf TV; the old one-time switch had failed and left `language: auto`). AI box moved bottom-right;
   light AI glow on wolf-lite. New MCP tools: `ui_press`, `ui_state`, `ui_open`, `ui_eval`. Minecraft's program is
   `MinecraftLauncher.exe`. Santa hat: new drawing; his own picture wins if it's `<userData>/santa-hat.png` (not in git).
+- **Updates (2.2.1):** 2.1.0's installer died with Wolf TV (Windows closes the app's child processes with it; event log
+  showed its PowerShell start at 22:36:19 and nothing after), so the TV stayed black 10 min until WolfShell dropped the
+  flag. Now `update.ps1` is written to C:\WolfTV and started through WMI (Win32_Process.Create), unpacks with tar.exe,
+  and `update-splash.ps1` (WinForms) shows a PS5-style "Installing Update" screen with a progress bar (tested on the TV).
+  PowerShell gotcha: `[Math]::Min(1, $double)` picks the Int32 overload (0) — use 1.0.
 - **Still open:** Minecraft's tile on Home shows white (its grid.jpg on disk is fine: check with `ui_eval` why the tile's
   canvas stays blank); the animated Home background's cost on this iGPU (measure with ui_eval toggling `background`).
 
