@@ -32,7 +32,7 @@ import { initAiGlow } from './aiglow.js';
 const devOpen = () => openDevMode();
 const quick = () => openQuickSettings({ onDev: devOpen });
 
-/* December: a Santa hat on the profile pictures (the picture in renderer/wolf/local, else our own drawing). */
+/* December: a Santa hat on the profile pictures (renderer/wolf/local/santa-hat.png, kept out of git; else our own drawing). */
 const HAT_SVG = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 110"><defs><linearGradient id="r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff3b3b"/><stop offset="1" stop-color="#b40d14"/></linearGradient></defs><path d="M46 78C40 40 70 8 112 12c22 2 34 22 38 52L46 78z" fill="url(#r)"/><path d="M50 40C40 50 30 66 26 82" stroke="#c4121a" stroke-width="16" stroke-linecap="round" fill="none"/><rect x="38" y="68" width="120" height="30" rx="15" fill="#f4f4f4"/><circle cx="24" cy="86" r="15" fill="#f4f4f4"/></svg>')}`;
 function xmas() {
   const on = new Date().getMonth() === 11;

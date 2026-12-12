@@ -787,8 +787,7 @@ body.wolf-xmas .avatar { overflow: visible; }
 body.wolf-xmas .avatar .av-img { border-radius: 50%; }
 body.wolf-xmas .avatar::after {
   content: ''; position: absolute; z-index: 2; pointer-events: none;
-  left: -4%; top: -36%; width: 104%; height: 74%;
+  left: -14%; top: -48%; width: 118%; height: 81.5%;   /* (the picture is already turned so the brim is level) */
   background: var(--wolf-hat) center / contain no-repeat;
-  transform: rotate(12deg);
   filter: drop-shadow(0 .15em .25em rgba(0, 0, 0, .35));
 }
