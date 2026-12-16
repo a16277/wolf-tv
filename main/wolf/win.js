@@ -48,14 +48,18 @@ async function readNetwork() {
     for (const a of list || []) if (a.family === 'IPv4' && !a.internal && !out.ip) out.ip = a.address;
   }
   // Get-NetAdapter is the same in every Windows language (netsh's labels are translated).
-  const ads = await psJson("Get-NetAdapter -Physical | Select-Object Name, Status, MediaType, NdisPhysicalMedium", 10000);
-  const wifi = ads.filter((a) => a.NdisPhysicalMedium === 9 || /802\.11|wireless|wi-?fi/i.test(`${a.MediaType} ${a.Name}`));
-  const wired = ads.filter((a) => !wifi.includes(a));
+  // (Every adapter, not only "physical" ones: some USB sticks' drivers don't say they are.)
+  const ads = await psJson("Get-NetAdapter | Select-Object Name, InterfaceDescription, Status, MediaType, NdisPhysicalMedium", 10000);
+  const isWifi = (a) => a.NdisPhysicalMedium === 9 || /802\.11|wireless|wi-?fi|wlan/i.test(`${a.MediaType} ${a.Name} ${a.InterfaceDescription}`);
+  const wifi = ads.filter((a) => isWifi(a) && !/virtual|direct|bluetooth/i.test(`${a.InterfaceDescription} ${a.Name}`));
+  const wired = ads.filter((a) => !isWifi(a) && !/virtual|bluetooth|loopback/i.test(`${a.InterfaceDescription} ${a.Name}`));
+  out.adapters = ads.map((a) => `${a.InterfaceDescription || a.Name} (${a.Status})`);
   out.ethernet = wired.some((a) => String(a.Status) === 'Up' || a.Status === 2);
-  if (wifi.length) {
+  const radio0 = await cachedRadios();
+  if (wifi.length || radio0.some((r) => r.Kind === 'WiFi')) {
     out.wifi.available = true;
     out.wifi.on = true;
-    if (wifi.some((a) => String(a.Status) === 'Up' || a.Status === 2)) {
+    if (wifi.length === 0 || wifi.some((a) => String(a.Status) === 'Up' || a.Status === 2)) {
       const w = await run('netsh', ['wlan', 'show', 'interfaces']);
       const ssid = /^\s*SSID\s*:\s*(.+)$/m.exec(w.out);
       const sig = /:\s*(\d{1,3})\s*%/.exec(w.out);
@@ -110,8 +114,42 @@ async function currentSsid() {
   const m = /^\s*SSID\s*:\s*(.+?)\s*$/m.exec(w.out);
   return m ? m[1] : '';
 }
+// Windows only looks for networks now and then: this asks every Wi-Fi adapter to look right away
+// (WlanScan). Gives how many adapters Windows' WLAN service knows (0 = no usable adapter / driver).
+const SCAN_CS = [
+  'using System; using System.Runtime.InteropServices;',
+  'public class WolfWlan {',
+  '  [DllImport("wlanapi.dll")] static extern int WlanOpenHandle(uint v, IntPtr r, out uint neg, out IntPtr h);',
+  '  [DllImport("wlanapi.dll")] static extern int WlanEnumInterfaces(IntPtr h, IntPtr r, out IntPtr list);',
+  '  [DllImport("wlanapi.dll")] static extern int WlanScan(IntPtr h, ref Guid g, IntPtr a, IntPtr b, IntPtr c);',
+  '  [DllImport("wlanapi.dll")] static extern int WlanCloseHandle(IntPtr h, IntPtr r);',
+  '  [DllImport("wlanapi.dll")] static extern void WlanFreeMemory(IntPtr p);',
+  '  public static int Scan() {',
+  '    IntPtr h; uint neg; if (WlanOpenHandle(2, IntPtr.Zero, out neg, out h) != 0) return -1;',
+  '    IntPtr l; int found = 0;',
+  '    if (WlanEnumInterfaces(h, IntPtr.Zero, out l) == 0) {',
+  '      int c = Marshal.ReadInt32(l);',
+  '      for (int i = 0; i < c; i++) {',
+  '        byte[] gb = new byte[16]; Marshal.Copy(IntPtr.Add(l, 8 + i * 532), gb, 0, 16); Guid g = new Guid(gb);',
+  '        WlanScan(h, ref g, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero); found++;',
+  '      }',
+  '      WlanFreeMemory(l);',
+  '    }',
+  '    WlanCloseHandle(h, IntPtr.Zero); return found;',
+  '  }',
+  '}',
+].join('\n');
+async function wlanAdapters() {
+  const r = await ps(`$src = @'\n${SCAN_CS}\n'@\nAdd-Type -TypeDefinition $src -ErrorAction Stop\n[WolfWlan]::Scan()`, 25000);
+  const n = parseInt(r.out.trim().split(/\s+/).pop(), 10);
+  return Number.isFinite(n) ? n : -1;
+}
 async function wifiScan() {
+  const adapters = await wlanAdapters();
+  if (adapters === 0) return { available: false, networks: [], error: 'Windows has no Wi-Fi adapter ready (the driver of the USB stick is probably missing)' };
+  if (adapters > 0) await new Promise((r) => setTimeout(r, 3500));
   const [r, known, cur] = await Promise.all([run('netsh', ['wlan', 'show', 'networks', 'mode=bssid'], 15000), knownProfiles(), currentSsid()]);
+  if (!r.ok && !r.out.trim()) return { available: false, networks: [], error: 'Windows could not search for networks (is the WLAN AutoConfig service running?)' };
   const networks = [];
   const seen = new Map();
   for (const block of r.out.split(/^SSID \d+\s*:/m).slice(1)) {

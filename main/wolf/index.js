@@ -157,6 +157,7 @@ module.exports = function setupWolf({ getWin, send, library, settings, system, d
   handle('network', () => sys.network());
   handle('wifi', (on) => sys.setWifi(on));
   handle('airplane', (on) => sys.setAirplane(on));
+  handle('network:fresh', () => (sys.networkFresh ? sys.networkFresh() : sys.network()));
   handle('wifi:scan', () => sys.wifiScan());
   handle('wifi:connect', (ssid, password, auth) => sys.wifiConnect(String(ssid || ''), String(password || ''), String(auth || '')));
   handle('wifi:forget', (ssid) => sys.wifiForget(String(ssid || '')));

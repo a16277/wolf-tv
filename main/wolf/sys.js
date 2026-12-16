@@ -65,6 +65,7 @@ async function network() {
   } catch {}
   return out;
 }
+const networkFresh = () => (win ? win.network({ fresh: true }) : network());
 async function setWifi(on) {
   if (win) return win.setWifi(on);
   await run('nmcli', ['radio', 'wifi', on ? 'on' : 'off']); return true; }
@@ -182,4 +183,4 @@ async function busyAudio() {
   } catch { return false; }
 }
 
-module.exports = { run, log, logs, errors, network, setWifi, setAirplane, wifiScan, wifiConnect, wifiForget, wifiDisconnect, batteries, stats, power, busyAudio };
+module.exports = { run, log, logs, errors, network, networkFresh, setWifi, setAirplane, wifiScan, wifiConnect, wifiForget, wifiDisconnect, batteries, stats, power, busyAudio };

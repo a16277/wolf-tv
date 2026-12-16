@@ -73,12 +73,19 @@ export function networkMenu(n, anchor) {
 }
 
 /** Settings › Wi-Fi: its rows (settingsSchema.js row types). */
-export function wifiItems(net) {
+export function wifiItems(net, recheck) {
   const items = [];
   const d = wifi.data;
-  if (!net || !net.wifi || !net.wifi.available) {
-    return [{ type: 'info', label: 'Wi-Fi', value: net ? 'No adapter found' : 'Checking…' },
-      { type: 'note', label: 'This PC has no Wi-Fi adapter, or Windows has it turned off. A network cable works too.' }];
+  const noAdapter = () => [
+    { type: 'info', label: 'Wi-Fi', value: 'No adapter found' },
+    { type: 'note', label: 'Windows does not see a Wi-Fi adapter. A TP-Link USB stick needs its driver: plug it in, let Windows Update install it (or get the driver for its model from tp-link.com/support), then press Check Again.' },
+    ...(net && net.adapters && net.adapters.length ? [{ type: 'note', label: `Windows sees: ${net.adapters.join(', ')}` }] : []),
+    { type: 'action', icon: 'refresh', label: 'Check Again', run: () => recheck && recheck() },
+  ];
+  if (!net) return [{ type: 'info', label: 'Wi-Fi', value: 'Checking…' }];
+  if (!net.wifi || !net.wifi.available || (wifi.data && wifi.data.available === false)) {
+    if (wifi.data && wifi.data.available === false && net.wifi && net.wifi.available) return [...noAdapter().slice(0, 1), { type: 'note', label: wifi.data.error || 'Windows could not search for networks.' }, { type: 'action', icon: 'refresh', label: 'Check Again', run: () => recheck && recheck() }];
+    return noAdapter();
   }
   items.push({
     type: 'toggle', icon: 'wifi', label: 'Wi-Fi', get: () => !!(net && net.wifi.on),
@@ -106,6 +113,7 @@ export function wifiPanelRows(limit = 6) {
   const d = wifi.data;
   const rows = [{ type: 'section', label: 'Wi-Fi Networks' }];
   if (!d) { rows.push({ icon: 'wifi', label: wifi.scanning ? 'Searching…' : 'Looking for networks', value: '' }); return rows; }
+  if (d.available === false) { rows.push({ icon: 'info', label: 'No Wi-Fi adapter ready', sub: d.error || '', value: '' }); return rows; }
   for (const n of d.networks.slice(0, limit)) {
     rows.push({
       icon: 'wifi', label: n.ssid, sub: () => networkStatus(n), value: n.connected ? 'Connected' : n.known ? 'Saved' : n.secure ? 'Locked' : '',

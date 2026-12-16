@@ -177,7 +177,8 @@ async function start() {
   let wifiNet = null;
   const readNet = () => wolf.invoke('wolf:network').catch(() => null).then((n) => { if (n) wifiNet = n; return n; });
   const wifiEnter = async () => { await readNet(); emit('wolf-wifi'); if (wifiNet && wifiNet.wifi.on) scanWifi(); };
-  const wifiSections = () => [{ label: 'Networks', items: () => wifiItems(wifiNet) }];
+  const wifiRecheck = async () => { wifiNet = await wolf.invoke('wolf:network:fresh').catch(() => wifiNet); emit('wolf-wifi'); if (wifiNet && wifiNet.wifi && wifiNet.wifi.on) scanWifi(); };
+  const wifiSections = () => [{ label: 'Networks', items: () => wifiItems(wifiNet, wifiRecheck) }];
   window.wolfTV = { wifiEnter, wifiSections, quick, openApps, openCustomize, openDevMode, openSwitcher, networkPanel, wrappedSeason, devSections, customizeSections, router, open: openByName };
   devSections(router);
   customizeSections(router);

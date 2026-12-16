@@ -65,6 +65,9 @@ export function networkPanel({ close, repaint, rebuild }) {
       { type: 'toggle', icon: 'globe', label: 'Airplane Mode', value: () => !!(net && net.airplane), toggle: async () => { await wolf.invoke('wolf:airplane', !(net && net.airplane)); net = await wolf.invoke('wolf:network').catch(() => net); repaint(); } },
     );
   }
+  else if (net) {
+    rows.push({ icon: 'wifi', label: 'Wi-Fi', sub: 'No Wi-Fi adapter found. Select to see what to do.', value: 'Not detected', chevron: true, run: () => { close(); window.wolfTV.router.open('settings', { category: 'wifi', section: 0 }); } });
+  }
   rows.push(
     { type: 'toggle', icon: 'bell', label: 'Do Not Disturb', value: dnd, toggle: () => { localStorage.setItem('wolf.dnd', dnd() ? '0' : '1'); applyDnd(); repaint(); } },
     { icon: 'clock', label: 'Play Time', cls: 'qp-gap', chevron: true, run: async () => { close(); (await import('./playtime.js')).openPlaytime(); } },
