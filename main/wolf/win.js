@@ -93,6 +93,84 @@ const afterSwitch = async (p) => { await p; radioCache.at = 0; await network({ f
 const setWifi = (on) => afterSwitch(setRadio(['WiFi'], on));
 const setAirplane = (on) => afterSwitch(setRadio(['WiFi', 'Bluetooth', 'MobileBroadband'], !on));
 
+
+/* ------------------------------------------------------- Wi-Fi networks */
+// List, connect (with a password), forget. netsh's labels are translated, so the scan is read
+// by its layout: "SSID n : name", then network type, authentication, encryption, then the BSSIDs.
+const xmlEsc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+
+async function knownProfiles() {
+  const r = await run('netsh', ['wlan', 'show', 'profiles']);
+  const names = [];
+  for (const line of r.out.split(/\r?\n/)) { const m = /^\s+[^:]+:\s*(.+?)\s*$/.exec(line); if (m) names.push(m[1]); }
+  return names;
+}
+async function currentSsid() {
+  const w = await run('netsh', ['wlan', 'show', 'interfaces']);
+  const m = /^\s*SSID\s*:\s*(.+?)\s*$/m.exec(w.out);
+  return m ? m[1] : '';
+}
+async function wifiScan() {
+  const [r, known, cur] = await Promise.all([run('netsh', ['wlan', 'show', 'networks', 'mode=bssid'], 15000), knownProfiles(), currentSsid()]);
+  const networks = [];
+  const seen = new Map();
+  for (const block of r.out.split(/^SSID \d+\s*:/m).slice(1)) {
+    const lines = block.split(/\r?\n/);
+    const ssid = (lines[0] || '').trim();
+    if (!ssid) continue; // hidden networks
+    const labelled = lines.slice(1).map((l) => /^\s{2,}([^:]+?)\s*:\s*(.*)$/.exec(l)).filter(Boolean).filter((m) => !/^BSSID/i.test(m[1].trim()) && !/%/.test(m[2]));
+    const auth = (labelled[1] && labelled[1][2]) || '';
+    const signal = Math.max(0, ...[...block.matchAll(/(\d{1,3})\s*%/g)].map((m) => +m[1]));
+    const secure = !/^(open|abert|ouvert|offen|abiert)/i.test(auth.trim());
+    const n = { ssid, signal, secure, auth, enterprise: /enterprise|802\.1x/i.test(auth), known: known.includes(ssid), connected: ssid === cur };
+    if (seen.has(ssid)) { const o = seen.get(ssid); o.signal = Math.max(o.signal, signal); continue; }
+    seen.set(ssid, n); networks.push(n);
+  }
+  // A saved or connected network the scan didn't list still shows.
+  for (const name of known) if (!seen.has(name)) networks.push({ ssid: name, signal: 0, secure: true, auth: '', enterprise: false, known: true, connected: name === cur, out: true });
+  if (cur && !seen.has(cur) && !known.includes(cur)) networks.push({ ssid: cur, signal: 0, secure: true, auth: '', enterprise: false, known: false, connected: true });
+  networks.sort((a, b) => (b.connected - a.connected) || (!!a.out - !!b.out) || (b.signal - a.signal) || a.ssid.localeCompare(b.ssid));
+  return { available: true, networks };
+}
+function profileXml(ssid, password, auth) {
+  const open = !password;
+  const wpa3 = /wpa3/i.test(auth) && !/wpa2/i.test(auth);
+  const type = open ? 'open' : wpa3 ? 'WPA3SAE' : /wpa2|wpa3/i.test(auth) || !/wpa/i.test(auth) ? 'WPA2PSK' : 'WPAPSK';
+  const enc = open ? 'none' : /tkip/i.test(auth) ? 'TKIP' : 'AES';
+  return `<?xml version="1.0"?>
+<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1"><name>${xmlEsc(ssid)}</name><SSIDConfig><SSID><name>${xmlEsc(ssid)}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>auto</connectionMode><MSM><security><authEncryption><authentication>${type}</authentication><encryption>${enc}</encryption><useOneX>false</useOneX></authEncryption>${open ? '' : `<sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>${xmlEsc(password)}</keyMaterial></sharedKey>`}</security></MSM></WLANProfile>`;
+}
+async function wifiConnect(ssid, password = '', auth = '') {
+  ssid = String(ssid || '');
+  if (!ssid) return { ok: false, error: 'No network chosen' };
+  const had = (await knownProfiles()).includes(ssid);
+  let added = false;
+  if (password || !had) {
+    // The password is in this file only while netsh reads it.
+    const file = path.join(os.tmpdir(), `wolftv-wifi-${process.pid}-${Date.now()}.xml`);
+    try {
+      fs.writeFileSync(file, profileXml(ssid, password, auth), { mode: 0o600 });
+      const a = await run('netsh', ['wlan', 'add', 'profile', `filename=${file}`, 'user=current']);
+      if (!a.ok) return { ok: false, error: 'Windows would not save this network' };
+      added = !had;
+    } finally { try { fs.unlinkSync(file); } catch {} }
+  }
+  await run('netsh', ['wlan', 'connect', `name=${ssid}`, `ssid=${ssid}`], 15000);
+  for (let i = 0; i < 14; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    if ((await currentSsid()) === ssid) { netCache.at = 0; network({ fresh: true }).catch(() => {}); return { ok: true }; }
+  }
+  if (added) await run('netsh', ['wlan', 'delete', 'profile', `name=${ssid}`]);
+  return { ok: false, error: password ? 'Could not connect. Check the password.' : 'Could not connect to this network' };
+}
+async function wifiForget(ssid) {
+  if ((await currentSsid()) === ssid) await run('netsh', ['wlan', 'disconnect']);
+  const r = await run('netsh', ['wlan', 'delete', 'profile', `name=${ssid}`]);
+  netCache.at = 0;
+  return { ok: r.ok };
+}
+async function wifiDisconnect() { await run('netsh', ['wlan', 'disconnect']); netCache.at = 0; return { ok: true }; }
+
 /* --------------------------------------------------------------- power */
 function power(action) {
   if (action === 'shutdown') execFile('shutdown.exe', ['/s', '/t', '0'], () => {});
@@ -207,4 +285,4 @@ function openPath(target) {
   return shell.openPath(target).then((err) => !err);
 }
 
-module.exports = { IS_WIN, run, ps, psJson, network, setWifi, setAirplane, power, processNames, killImage, killPid, windows, focusPid, focusTitle, focusIfOpen, startMenuApps, forgetStartMenu, findShortcut, edgePath, openWebApp, openPath };
+module.exports = { IS_WIN, run, ps, psJson, network, setWifi, setAirplane, wifiScan, wifiConnect, wifiForget, wifiDisconnect, power, processNames, killImage, killPid, windows, focusPid, focusTitle, focusIfOpen, startMenuApps, forgetStartMenu, findShortcut, edgePath, openWebApp, openPath };

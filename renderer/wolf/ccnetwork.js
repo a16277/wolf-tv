@@ -8,10 +8,14 @@
 import { wolf, notify, sfx } from './ui.js';
 import { state } from '../js/state.js';
 import { applyDnd } from './quicksettings.js';
+import { wifi, scanWifi, wifiPanelRows } from './wifi.js';
+import { on } from '../js/state.js';
 
 let net = null;
 let reading = null;
 let taps = 0;
+let live = null; // the open card's rebuild (the networks arrive after it opened)
+on('wolf-wifi', () => live && live());
 let tapT = 0;
 
 const dnd = () => localStorage.getItem('wolf.dnd') === '1';
@@ -35,10 +39,13 @@ function netText() {
 export function networkPanel({ close, repaint, rebuild }) {
   const hadWifi = !!(net && net.wifi && net.wifi.available);
   const season = window.wolfTV && window.wolfTV.wrappedSeason ? window.wolfTV.wrappedSeason() : false;
-  const after = () => readNetwork(() => {
-    if (!!(net && net.wifi && net.wifi.available) !== hadWifi) rebuild();
-    else repaint();
-  });
+  const after = () => {
+    live = () => rebuild();
+    readNetwork(() => {
+      if (!!(net && net.wifi && net.wifi.available) !== hadWifi) rebuild();
+      else repaint();
+    }).then((n) => { if (n && n.wifi && n.wifi.available && n.wifi.on && !wifi.scanning) scanWifi(); });
+  };
   const rows = [
     {
       icon: net && net.online && !net.ethernet ? 'wifi' : 'globe',
@@ -49,7 +56,12 @@ export function networkPanel({ close, repaint, rebuild }) {
   ];
   if (hadWifi) {
     rows.push(
-      { type: 'toggle', icon: 'wifi', label: 'Wi-Fi', value: () => !!(net && net.wifi.on), toggle: async () => { await wolf.invoke('wolf:wifi', !(net && net.wifi.on)); net = await wolf.invoke('wolf:network').catch(() => net); repaint(); } },
+      { type: 'toggle', icon: 'wifi', label: 'Wi-Fi', value: () => !!(net && net.wifi.on), toggle: async () => { await wolf.invoke('wolf:wifi', !(net && net.wifi.on)); net = await wolf.invoke('wolf:network').catch(() => net); if (net && net.wifi.on) scanWifi(); else { wifi.data = null; } rebuild(); } },
+      ...(net && net.wifi.on ? [
+        ...wifiPanelRows(6),
+        { icon: 'settings', label: 'See All Networks', chevron: true, run: () => { close(); window.wolfTV.router.open('settings', { category: 'wifi', section: 0 }); } },
+        { icon: 'refresh', label: wifi.scanning ? 'Searching…' : 'Search Again', run: () => scanWifi() },
+      ] : []),
       { type: 'toggle', icon: 'globe', label: 'Airplane Mode', value: () => !!(net && net.airplane), toggle: async () => { await wolf.invoke('wolf:airplane', !(net && net.airplane)); net = await wolf.invoke('wolf:network').catch(() => net); repaint(); } },
     );
   }

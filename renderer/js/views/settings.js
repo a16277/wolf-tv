@@ -41,6 +41,7 @@ export class SettingsView {
     on('brightness', () => this.active && this.cat && this.cat.id === 'screen' && rerender());
     on('nightlight', () => this.active && this.cat && this.cat.id === 'screen' && rerender());
     on('hdr', () => this.active && this.cat && this.cat.id === 'screen' && rerender());
+    on('wolf-wifi', () => this.active && this.cat && this.cat.id === 'wifi' && rerender());
     on('bluetooth', () => this.active && this.cat && this.cat.id === 'bluetooth' && rerender());
     on('dualsense', () => this.active && this.cat && this.cat.id === 'accessories' && rerender());
     on('storage', () => this.active && this.cat && this.cat.id === 'storage' && rerender());

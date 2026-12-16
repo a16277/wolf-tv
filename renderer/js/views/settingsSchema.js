@@ -1462,6 +1462,14 @@ export function buildSchema(router) {
       get sections() { return (window.wolfTV && window.wolfTV.devSections && window.wolfTV.devSections(router)) || [{ label: 'Overview', items: () => [{ type: 'note', label: 'Starting…' }] }]; },
     });
     cats.push({
+      id: 'wifi',
+      label: 'Wi-Fi',
+      icon: 'fWifi',
+      desc: 'Networks around you, passwords and connecting',
+      onEnter: () => window.wolfTV && window.wolfTV.wifiEnter && window.wolfTV.wifiEnter(),
+      get sections() { return (window.wolfTV && window.wolfTV.wifiSections && window.wolfTV.wifiSections()) || [{ label: 'Networks', items: () => [{ type: 'note', label: 'Starting…' }] }]; },
+    });
+    cats.push({
       id: 'personalize',
       label: 'Personalize',
       icon: 'palette',
@@ -1469,7 +1477,7 @@ export function buildSchema(router) {
       get sections() { return (window.wolfTV && window.wolfTV.customizeSections && window.wolfTV.customizeSections(router)) || [{ label: 'Profile Picture', items: () => [{ type: 'note', label: 'Starting…' }] }]; },
     });
   }
-  const order = ['guide', 'personalize', 'users', 'system', 'storage', 'sound', 'screen', 'accessories', 'bluetooth', 'library', 'home', 'notifications', 'captures', 'developer', 'about'];
+  const order = ['guide', 'personalize', 'users', 'wifi', 'system', 'storage', 'sound', 'screen', 'accessories', 'bluetooth', 'library', 'home', 'notifications', 'captures', 'developer', 'about'];
   return order.map((id) => cats.find((c) => c.id === id)).filter(Boolean);
 }
 

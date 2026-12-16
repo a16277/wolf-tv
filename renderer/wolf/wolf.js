@@ -2,7 +2,7 @@
 // Nothing in the launcher's own code depends on this: if it fails, the launcher runs as before.
 
 import { wolf, notify, confirmDialog, topOverlay } from './ui.js';
-import { state, on } from '../js/state.js';
+import { state, on, emit } from '../js/state.js';
 import { externalAction } from '../js/input.js';
 import { activeProfileId } from '../js/profiles.js';
 import { openQuickSettings, isQuickOpen, restoreDisplay } from './quicksettings.js';
@@ -16,6 +16,7 @@ import { openApps } from './apps.js';
 import { openWolfStore, STORE_SVG, loadPic } from './store.js';
 import { watchSwitcherButton, openSwitcher } from './switcher.js';
 import { networkPanel } from './ccnetwork.js';
+import { wifiItems, scanWifi } from './wifi.js';
 import { wrappedSeason, openPlaytime } from './playtime.js';
 import { router } from '../js/app.js';
 import { openAvatarPicker } from './avatars.js';
@@ -172,7 +173,12 @@ async function start() {
 
   maybeAnnounceWrapped();
   // For the Control Center (quickmenu.js), the AI's ui_open tool (main/wolf/mcp.js) and tests.
-  window.wolfTV = { quick, openApps, openCustomize, openDevMode, openSwitcher, networkPanel, wrappedSeason, devSections, customizeSections, router, open: openByName };
+  // Settings › Wi-Fi: the network state is read when it opens, the networks are searched for.
+  let wifiNet = null;
+  const readNet = () => wolf.invoke('wolf:network').catch(() => null).then((n) => { if (n) wifiNet = n; return n; });
+  const wifiEnter = async () => { await readNet(); emit('wolf-wifi'); if (wifiNet && wifiNet.wifi.on) scanWifi(); };
+  const wifiSections = () => [{ label: 'Networks', items: () => wifiItems(wifiNet) }];
+  window.wolfTV = { wifiEnter, wifiSections, quick, openApps, openCustomize, openDevMode, openSwitcher, networkPanel, wrappedSeason, devSections, customizeSections, router, open: openByName };
   devSections(router);
   customizeSections(router);
 }

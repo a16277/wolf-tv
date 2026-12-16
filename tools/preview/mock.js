@@ -142,9 +142,26 @@
   window.__preview = { emit, settings, games };
 
   // Wolf TV side (renderer/wolf/): sample answers for the screens that show data.
+  // Sample networks (the password of the new ones is wolf1234).
+  const wifiNets = [
+    { ssid: 'Home Wi-Fi', signal: 82, secure: true, auth: 'WPA2-Personal', known: true, connected: true },
+    { ssid: 'MEO-4F21A0', signal: 64, secure: true, auth: 'WPA2-Personal', known: false, connected: false },
+    { ssid: 'NOS-Guest', signal: 51, secure: false, auth: 'Open', known: false, connected: false },
+    { ssid: 'Vodafone-8812', signal: 33, secure: true, auth: 'WPA3-Personal', known: false, connected: false },
+    { ssid: 'Neighbour 5G', signal: 12, secure: true, auth: 'WPA2-Personal', known: false, connected: false },
+  ];
   const wolfKnown = {
     'wolf:status': () => ({ version: '2.0.0 (preview)', platform: 'preview', mcp: { running: false } }),
     'wolf:network': () => ({ wifi: { available: true, on: true, ssid: 'Home Wi-Fi', signal: 80 }, ethernet: false, online: true, ip: '192.168.1.40', airplane: false, hostname: 'wolf-tv' }),
+    'wolf:wifi:scan': () => ({ available: true, networks: wifiNets.map((n) => ({ ...n })) }),
+    'wolf:wifi:connect': async (ssid, pass) => {
+      await new Promise((r) => setTimeout(r, 1200));
+      const n = wifiNets.find((x) => x.ssid === ssid);
+      if (!n || (n.secure && !n.known && pass !== 'wolf1234')) return { ok: false, error: 'Could not connect. Check the password.' };
+      wifiNets.forEach((x) => (x.connected = false)); n.connected = true; n.known = true; return { ok: true };
+    },
+    'wolf:wifi:forget': (ssid) => { const n = wifiNets.find((x) => x.ssid === ssid); if (n) { n.known = false; n.connected = false; } return { ok: true }; },
+    'wolf:wifi:disconnect': () => { wifiNets.forEach((x) => (x.connected = false)); return { ok: true }; },
     'wolf:batteries': () => [{ id: 'ps-controller-battery-1', name: 'DualSense', kind: 'ps', percent: 64, charging: false }],
     'wolf:apps:list': () => [
       { id: 'youtube', name: 'YouTube' }, { id: 'netflix', name: 'Netflix' }, { id: 'spotify', name: 'Spotify' },

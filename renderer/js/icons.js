@@ -161,6 +161,7 @@ const P = {
   fHome: '<path fill="currentColor" stroke="none" d="M12 2.8 2.6 10.3c-.45.36-.2 1.1.38 1.1H5V20a1 1 0 0 0 1 1h4.4v-5.8h3.2V21H18a1 1 0 0 0 1-1v-8.6h2.02c.58 0 .83-.74.38-1.1z"/>',
   fUsers:
     '<g fill="currentColor" stroke="none"><circle cx="12" cy="7.6" r="4.6"/><path d="M3.2 21.2c0-4.6 3.9-7.9 8.8-7.9s8.8 3.3 8.8 7.9c0 .5-.4.8-.9.8H4.1c-.5 0-.9-.3-.9-.8z"/></g>', // (Wolf TV: a person, solid like the other categories)
+  fWifi: '<g fill="currentColor" stroke="none"><path d="M12 19.6a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/><path d="M12 12.2c-1.9 0-3.6.7-4.9 1.9a1 1 0 1 0 1.4 1.4 5.2 5.2 0 0 1 7 0 1 1 0 1 0 1.4-1.4A7.2 7.2 0 0 0 12 12.2z"/><path d="M12 7.8c-3.1 0-5.9 1.2-8 3.2a1 1 0 1 0 1.4 1.4 9.6 9.6 0 0 1 13.2 0 1 1 0 1 0 1.4-1.4 11.6 11.6 0 0 0-8-3.2z"/><path d="M12 3.4c-4.3 0-8.2 1.7-11 4.5a1 1 0 1 0 1.4 1.4 14.6 14.6 0 0 1 19.2 0 1 1 0 1 0 1.4-1.4A15.6 15.6 0 0 0 12 3.4z"/></g>',
   fSystem: '<g fill="currentColor" stroke="none"><path d="M12 2.4 20.6 6.9 12 11.3 3.4 6.9z"/><path d="M2.9 8.3l8.4 4.3v9.2l-8.4-4.4z"/><path d="M21.1 8.3l-8.4 4.3v9.2l8.4-4.4z"/></g>',
   fStorage: '<g fill="currentColor" stroke="none"><ellipse cx="12" cy="5.8" rx="8" ry="3.1"/><path d="M4 8v10.1c0 1.75 3.6 3.15 8 3.15s8-1.4 8-3.15V8c-1.6 1.45-4.6 2.3-8 2.3S5.6 9.45 4 8z"/></g>',
   fSound: '<path fill="currentColor" stroke="none" d="M3 9h4l5.6-4.6c.4-.33 1-.04 1 .48v14.24c0 .52-.6.81-1 .48L7 15H3a.8.8 0 0 1-.8-.8V9.8A.8.8 0 0 1 3 9z"/><path d="M16.6 8.8a4.6 4.6 0 0 1 0 6.4M19.2 6.2a8.4 8.4 0 0 1 0 11.6" stroke-width="2"/>',

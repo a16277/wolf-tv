@@ -75,6 +75,44 @@ async function setAirplane(on) {
   return true;
 }
 
+
+/* ------------------------------------------------------- Wi-Fi networks */
+async function wifiScan() {
+  if (win) return win.wifiScan();
+  const r = await run('nmcli', ['-t', '-f', 'IN-USE,SSID,SIGNAL,SECURITY', 'dev', 'wifi', 'list', '--rescan', 'auto']);
+  if (!r.ok) return { available: false, networks: [] };
+  const known = (await run('nmcli', ['-t', '-f', 'NAME,TYPE', 'connection', 'show'])).out.split('\n').filter((l) => /:(802-11-wireless|wifi)$/.test(l)).map((l) => l.replace(/:[^:]*$/, '').replace(/\\:/g, ':'));
+  const seen = new Map();
+  for (const line of r.out.split('\n')) {
+    const p = line.match(/(?:\\.|[^:])+/g) || [];
+    const [use, ssidRaw, sig, sec] = [p[0], p[1], p[2], p[3]];
+    const ssid = (ssidRaw || '').replace(/\\:/g, ':');
+    if (!ssid) continue;
+    const n = { ssid, signal: +sig || 0, secure: !!(sec && sec !== '--'), auth: sec || '', enterprise: /802\.1X/.test(sec || ''), known: known.includes(ssid), connected: use === '*' };
+    const o = seen.get(ssid);
+    if (o) { o.signal = Math.max(o.signal, n.signal); o.connected = o.connected || n.connected; } else seen.set(ssid, n);
+  }
+  const networks = [...seen.values()].sort((a, b) => (b.connected - a.connected) || (b.signal - a.signal));
+  return { available: true, networks };
+}
+async function wifiConnect(ssid, password = '', auth = '') {
+  if (win) return win.wifiConnect(ssid, password, auth);
+  const args = ['dev', 'wifi', 'connect', ssid];
+  if (password) args.push('password', password);
+  const r = await run('nmcli', args, 30000);
+  return r.ok ? { ok: true } : { ok: false, error: password ? 'Could not connect. Check the password.' : 'Could not connect to this network' };
+}
+async function wifiForget(ssid) {
+  if (win) return win.wifiForget(ssid);
+  return { ok: (await run('nmcli', ['connection', 'delete', 'id', ssid])).ok };
+}
+async function wifiDisconnect() {
+  if (win) return win.wifiDisconnect();
+  const d = (await run('nmcli', ['-t', '-f', 'DEVICE,TYPE', 'dev'])).out.split('\n').find((l) => /:wifi$/.test(l));
+  if (d) await run('nmcli', ['dev', 'disconnect', d.split(':')[0]]);
+  return { ok: true };
+}
+
 /* -------------------------------------------------------- batteries */
 // Controllers report their battery through the kernel on Linux:
 // ps-controller-battery-* (DualSense / DualShock 4), nintendo_switch_controller_battery_*,
@@ -144,4 +182,4 @@ async function busyAudio() {
   } catch { return false; }
 }
 
-module.exports = { run, log, logs, errors, network, setWifi, setAirplane, batteries, stats, power, busyAudio };
+module.exports = { run, log, logs, errors, network, setWifi, setAirplane, wifiScan, wifiConnect, wifiForget, wifiDisconnect, batteries, stats, power, busyAudio };
